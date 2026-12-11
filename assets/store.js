@@ -1,0 +1,686 @@
+/* FitCheck — local state, derived volume, progression math and backup. */
+(function () {
+  'use strict';
+
+  var FC = window.FC = window.FC || {};
+  var D = FC.data;
+  var KEY = 'fitcheck.state.v1';
+  var LB = 2.2046226218;
+
+  function uid(prefix) {
+    return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+  function num(value, fallback) {
+    var n;
+    if (typeof value === 'number') n = value;
+    else n = parseFloat(String(value == null ? '' : value).replace(',', '.'));
+    return isFinite(n) ? n : fallback;
+  }
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function round(value, decimals) {
+    var factor = Math.pow(10, decimals == null ? 1 : decimals);
+    return Math.round(value * factor) / factor;
+  }
+
+  function defaultState() {
+    return {
+      version: 1,
+      onboarded: false,
+      createdAt: new Date().toISOString(),
+      profile: {
+        name: '',
+        level: 'beginner',
+        days: 3,
+        equipment: 'gym',
+        goal: 'muscle',
+        priority: '',
+        bodyweightKg: 75
+      },
+      settings: {
+        theme: 'obsidian',
+        units: 'kg'
+      },
+      program: null,
+      logs: [],
+      activeSession: null
+    };
+  }
+
+  function sanitizeProgram(raw) {
+    if (!raw || !Array.isArray(raw.days) || !raw.days.length) return null;
+    var program = {
+      id: typeof raw.id === 'string' ? raw.id : uid('program'),
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'My Program',
+      splitId: typeof raw.splitId === 'string' ? raw.splitId : 'custom',
+      splitName: typeof raw.splitName === 'string' ? raw.splitName.slice(0, 60) : 'Custom',
+      createdAt: raw.createdAt || new Date().toISOString(),
+      days: []
+    };
+    raw.days.forEach(function (rawDay, dayIndex) {
+      if (!rawDay || !Array.isArray(rawDay.exercises)) return;
+      var day = {
+        id: typeof rawDay.id === 'string' ? rawDay.id : uid('day'),
+        name: typeof rawDay.name === 'string' && rawDay.name.trim() ? rawDay.name.trim().slice(0, 60) : 'Day ' + (dayIndex + 1),
+        focus: typeof rawDay.focus === 'string' ? rawDay.focus.slice(0, 90) : '',
+        exercises: []
+      };
+      rawDay.exercises.forEach(function (rawEx) {
+        if (!rawEx) return;
+        var lib = D.exerciseById(rawEx.exerciseId);
+        var muscle = lib ? lib.muscle : (D.MUSCLE_MAP[rawEx.muscle] ? rawEx.muscle : 'chest');
+        var repMin = clamp(Math.round(num(rawEx.repMin, 8)), 1, 100);
+        var repMax = clamp(Math.round(num(rawEx.repMax, 12)), repMin, 100);
+        var secondary = lib ? lib.secondary : (Array.isArray(rawEx.secondary) ? rawEx.secondary.filter(function (m) { return !!D.MUSCLE_MAP[m]; }) : []);
+        day.exercises.push({
+          id: typeof rawEx.id === 'string' ? rawEx.id : uid('ex'),
+          exerciseId: lib ? lib.id : (typeof rawEx.exerciseId === 'string' ? rawEx.exerciseId : 'custom'),
+          name: lib ? lib.name : (typeof rawEx.name === 'string' ? rawEx.name.slice(0, 80) : 'Exercise'),
+          muscle: muscle,
+          secondary: secondary,
+          sets: clamp(Math.round(num(rawEx.sets, 3)), 1, 12),
+          repMin: repMin,
+          repMax: repMax,
+          rir: clamp(Math.round(num(rawEx.rir, 2)), 0, 5),
+          rest: clamp(Math.round(num(rawEx.rest, 90)), 0, 1200),
+          priority: !!rawEx.priority
+        });
+      });
+      program.days.push(day);
+    });
+    return program.days.length ? program : null;
+  }
+
+  function sanitizeLog(raw) {
+    if (!raw || !Array.isArray(raw.entries)) return null;
+    var log = {
+      id: typeof raw.id === 'string' ? raw.id : uid('log'),
+      date: typeof raw.date === 'string' ? raw.date : new Date().toISOString(),
+      dayId: typeof raw.dayId === 'string' ? raw.dayId : '',
+      dayName: typeof raw.dayName === 'string' ? raw.dayName.slice(0, 60) : 'Session',
+      startedAt: raw.startedAt || raw.date || new Date().toISOString(),
+      finishedAt: raw.finishedAt || raw.date || new Date().toISOString(),
+      durationSec: clamp(Math.round(num(raw.durationSec, 0)), 0, 86400),
+      entries: []
+    };
+    raw.entries.forEach(function (rawEntry) {
+      if (!rawEntry || !Array.isArray(rawEntry.sets)) return;
+      var lib = D.exerciseById(rawEntry.exerciseId);
+      var sets = [];
+      rawEntry.sets.forEach(function (s) {
+        if (!s) return;
+        var reps = Math.round(num(s.reps, 0));
+        var weightKg = Math.max(0, round(num(s.weightKg, 0), 2));
+        if (reps <= 0) return;
+        sets.push({ weightKg: weightKg, reps: clamp(reps, 1, 100), rir: clamp(Math.round(num(s.rir, 0)), 0, 5) });
+      });
+      if (!sets.length) return;
+      log.entries.push({
+        exerciseId: lib ? lib.id : (rawEntry.exerciseId || 'custom'),
+        name: lib ? lib.name : (typeof rawEntry.name === 'string' ? rawEntry.name.slice(0, 80) : 'Exercise'),
+        muscle: lib ? lib.muscle : (D.MUSCLE_MAP[rawEntry.muscle] ? rawEntry.muscle : 'chest'),
+        sets: sets
+      });
+    });
+    if (!log.entries.length) return null;
+    return log;
+  }
+
+  function sanitizeActiveSession(raw) {
+    if (!raw || !Array.isArray(raw.entries)) return null;
+    var active = {
+      dayId: typeof raw.dayId === 'string' ? raw.dayId : '',
+      dayName: typeof raw.dayName === 'string' ? raw.dayName.slice(0, 60) : 'Session',
+      startedAt: raw.startedAt || new Date().toISOString(),
+      entries: []
+    };
+    raw.entries.forEach(function (rawEntry) {
+      if (!rawEntry) return;
+      var lib = D.exerciseById(rawEntry.exerciseId);
+      var sets = [];
+      (Array.isArray(rawEntry.sets) ? rawEntry.sets : []).forEach(function (s) {
+        if (!s) return;
+        sets.push({
+          weightKg: Math.max(0, round(num(s.weightKg, 0), 2)),
+          reps: clamp(Math.round(num(s.reps, 0)), 0, 100),
+          rir: clamp(Math.round(num(s.rir, 0)), 0, 5),
+          done: !!s.done
+        });
+      });
+      active.entries.push({
+        programExerciseId: rawEntry.programExerciseId || uid('ex'),
+        exerciseId: lib ? lib.id : (rawEntry.exerciseId || 'custom'),
+        name: lib ? lib.name : (rawEntry.name || 'Exercise'),
+        muscle: lib ? lib.muscle : (D.MUSCLE_MAP[rawEntry.muscle] ? rawEntry.muscle : 'chest'),
+        secondary: lib ? lib.secondary : [],
+        targetSets: clamp(Math.round(num(rawEntry.targetSets, Array.isArray(rawEntry.sets) ? rawEntry.sets.length : 3)), 1, 12),
+        repMin: clamp(Math.round(num(rawEntry.repMin, 8)), 1, 100),
+        repMax: clamp(Math.round(num(rawEntry.repMax, 12)), 1, 100),
+        rir: clamp(Math.round(num(rawEntry.rir, 2)), 0, 5),
+        rest: clamp(Math.round(num(rawEntry.rest, 90)), 0, 1200),
+        sets: sets.length ? sets : [{ weightKg: 0, reps: 0, rir: 2, done: false }]
+      });
+    });
+    return active.entries.length ? active : null;
+  }
+
+  function sanitizeState(raw) {
+    var base = defaultState();
+    if (!raw || typeof raw !== 'object') return base;
+
+    var profile = raw.profile || {};
+    base.profile.name = typeof profile.name === 'string' ? profile.name.slice(0, 40) : '';
+    base.profile.level = profile.level === 'experienced' ? 'experienced' : 'beginner';
+    base.profile.days = clamp(Math.round(num(profile.days, 3)), 2, 6);
+    base.profile.equipment = ['gym', 'dumbbell', 'bodyweight'].indexOf(profile.equipment) > -1 ? profile.equipment : 'gym';
+    base.profile.goal = ['muscle', 'lose', 'gain', 'strength'].indexOf(profile.goal) > -1 ? profile.goal : 'muscle';
+    base.profile.priority = D.MUSCLE_MAP[profile.priority] ? profile.priority : '';
+    base.profile.bodyweightKg = clamp(num(profile.bodyweightKg, 75), 25, 350);
+
+    var settings = raw.settings || {};
+    base.settings.theme = D.themeById(settings.theme).id;
+    base.settings.units = settings.units === 'lb' ? 'lb' : 'kg';
+
+    base.program = sanitizeProgram(raw.program);
+    base.onboarded = !!(raw.onboarded && base.program);
+    base.createdAt = raw.createdAt || base.createdAt;
+
+    if (Array.isArray(raw.logs)) {
+      raw.logs.forEach(function (l) {
+        var log = sanitizeLog(l);
+        if (log) base.logs.push(log);
+      });
+    }
+    base.logs.sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
+
+    base.activeSession = sanitizeActiveSession(raw.activeSession);
+    if (base.activeSession && !base.program) base.activeSession = null;
+    return base;
+  }
+
+  var state = defaultState();
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      state = raw ? sanitizeState(JSON.parse(raw)) : defaultState();
+    } catch (err) {
+      console.warn('FitCheck: could not read saved state.', err);
+      state = defaultState();
+    }
+    return state;
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(state));
+      return true;
+    } catch (err) {
+      console.warn('FitCheck: could not save state.', err);
+      return false;
+    }
+  }
+
+  function get() { return state; }
+
+  function replace(raw) {
+    state = sanitizeState(raw);
+    save();
+    return state;
+  }
+
+  function reset() {
+    try { localStorage.removeItem(KEY); } catch (err) { /* noop */ }
+    state = defaultState();
+    return state;
+  }
+
+  function applyTheme(themeId) {
+    var theme = D.themeById(themeId);
+    document.documentElement.setAttribute('data-theme', theme.id);
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme.id === 'chalk' ? '#f2f2ed' : theme.id === 'sand' ? '#f1ebe0' : theme.id === 'cobalt' ? '#061120' : '#0a0b0d');
+    state.settings.theme = theme.id;
+  }
+
+  function setTheme(themeId) {
+    applyTheme(themeId);
+    save();
+  }
+
+  function setUnits(units) {
+    state.settings.units = units === 'lb' ? 'lb' : 'kg';
+    save();
+  }
+
+  /* ------------------------------------------------------------------------
+     Units
+     ------------------------------------------------------------------------ */
+  function toDisplayWeight(kg, units) {
+    var value = (units || state.settings.units) === 'lb' ? kg * LB : kg;
+    return round(value, 1);
+  }
+
+  function toKg(value, units) {
+    var n = num(value, 0);
+    return round((units || state.settings.units) === 'lb' ? n / LB : n, 2);
+  }
+
+  function formatWeight(kg, units, withUnit) {
+    var u = units || state.settings.units;
+    if (kg == null || !isFinite(kg)) return '—';
+    var value = toDisplayWeight(kg, u);
+    var text = Math.abs(value - Math.round(value)) < 0.001 ? String(Math.round(value)) : value.toFixed(1);
+    if (withUnit === false) return text;
+    return text + ' ' + (u === 'lb' ? 'lb' : 'kg');
+  }
+
+  function formatVolume(kg, units) {
+    var u = units || state.settings.units;
+    var value = u === 'lb' ? kg * LB : kg;
+    var rounded = Math.round(value);
+    return rounded.toLocaleString('en-US') + ' ' + (u === 'lb' ? 'lb' : 'kg');
+  }
+
+  function incrementKg(exerciseId, units) {
+    var lib = D.exerciseById(exerciseId);
+    var isolation = lib && lib.type === 'isolation';
+    var u = units || state.settings.units;
+    return u === 'lb' ? (isolation ? 1.134 : 2.268) : (isolation ? 1.25 : 2.5);
+  }
+
+  /* ------------------------------------------------------------------------
+     Program volume
+     ------------------------------------------------------------------------ */
+  function emptyVolume() {
+    var map = {};
+    D.MUSCLES.forEach(function (m) { map[m.id] = { id: m.id, name: m.name, primary: 0, secondary: 0, total: 0 }; });
+    return map;
+  }
+
+  function programVolume(program) {
+    var map = emptyVolume();
+    if (!program || !Array.isArray(program.days)) return [];
+    program.days.forEach(function (day) {
+      (day.exercises || []).forEach(function (ex) {
+        var sets = num(ex.sets, 0);
+        if (map[ex.muscle]) map[ex.muscle].primary += sets;
+        (ex.secondary || []).forEach(function (m) {
+          if (map[m] && m !== ex.muscle) map[m].secondary += sets * 0.5;
+        });
+      });
+    });
+    return D.MUSCLES.map(function (m) {
+      var row = map[m.id];
+      row.primary = round(row.primary, 1);
+      row.secondary = round(row.secondary, 1);
+      row.total = round(row.primary + row.secondary, 1);
+      row.zone = volumeZone(row.total, m);
+      return row;
+    });
+  }
+
+  function volumeZone(total, muscle) {
+    var min = muscle.min || 8;
+    var max = muscle.max || 20;
+    if (total < min) return { id: 'low', label: 'Low' };
+    if (total > max) return { id: 'high', label: 'High' };
+    return { id: 'target', label: 'Target' };
+  }
+
+  function plannedSets(program) {
+    var total = 0;
+    if (!program) return 0;
+    program.days.forEach(function (day) {
+      (day.exercises || []).forEach(function (ex) { total += num(ex.sets, 0); });
+    });
+    return total;
+  }
+
+  /* ------------------------------------------------------------------------
+     Logs, last performance, progression, PRs
+     ------------------------------------------------------------------------ */
+  function sortedLogsDesc() {
+    return state.logs.slice().sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
+  }
+
+  function lastEntryForExercise(exerciseId) {
+    var logs = sortedLogsDesc();
+    for (var i = 0; i < logs.length; i += 1) {
+      var entries = logs[i].entries || [];
+      for (var j = 0; j < entries.length; j += 1) {
+        if (entries[j].exerciseId === exerciseId && entries[j].sets.length) {
+          return {
+            date: logs[i].date,
+            dayName: logs[i].dayName,
+            sets: entries[j].sets,
+            logId: logs[i].id
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  function estimated1RM(weightKg, reps) {
+    if (!weightKg || !reps) return 0;
+    if (reps === 1) return weightKg;
+    return weightKg * (1 + reps / 30);
+  }
+
+  function bestE1rm(sets) {
+    var best = 0;
+    (sets || []).forEach(function (s) {
+      var e = estimated1RM(s.weightKg, s.reps);
+      if (e > best) best = e;
+    });
+    return best;
+  }
+
+  function topSet(sets) {
+    var best = null;
+    var bestScore = -1;
+    (sets || []).forEach(function (s) {
+      var score = estimated1RM(s.weightKg, s.reps);
+      if (score > bestScore) { bestScore = score; best = s; }
+    });
+    return best;
+  }
+
+  function allSetsDone(sets) {
+    return sets && sets.length && sets.every(function (s) { return s.done; });
+  }
+
+  function hitTopRange(sets, repMax) {
+    var working = (sets || []).filter(function (s) { return s && s.done !== false && num(s.reps, 0) > 0; });
+    return !!working.length && working.every(function (s) { return num(s.reps, 0) >= repMax; });
+  }
+
+  function maxWeight(sets) {
+    var best = 0;
+    (sets || []).forEach(function (s) { if (num(s.weightKg, 0) > best) best = num(s.weightKg, 0); });
+    return best;
+  }
+
+  function progressionFor(exercise) {
+    var last = lastEntryForExercise(exercise.exerciseId);
+    if (!last) {
+      return {
+        last: null,
+        topRange: false,
+        suggestedKg: null,
+        message: 'No history yet — pick a load that leaves 2 reps in reserve.'
+      };
+    }
+    var top = hitTopRange(last.sets, exercise.repMax);
+    var bestWeight = maxWeight(last.sets);
+    var inc = incrementKg(exercise.exerciseId);
+    var suggested = top ? round(bestWeight + inc, 2) : null;
+    return {
+      last: last,
+      topRange: top,
+      suggestedKg: suggested,
+      incrementKg: inc,
+      message: top
+        ? 'Top of range hit last session. Add load on the first working set and build back up.'
+        : 'Stay with the same load and add reps across sets before adding weight.'
+    };
+  }
+
+  function computePRs() {
+    var map = {};
+    var logs = sortedLogsDesc();
+    logs.forEach(function (log) {
+      (log.entries || []).forEach(function (entry) {
+        if (!entry.sets.length) return;
+        if (!map[entry.exerciseId]) {
+          map[entry.exerciseId] = {
+            exerciseId: entry.exerciseId,
+            name: entry.name,
+            muscle: entry.muscle,
+            bestE1rm: 0,
+            bestSet: null,
+            date: null,
+            sessions: [],
+            latestE1rm: 0,
+            previousE1rm: 0
+          };
+        }
+        var pr = map[entry.exerciseId];
+        var sessionBest = bestE1rm(entry.sets);
+        pr.sessions.push({ date: log.date, best: sessionBest });
+        if (!pr.date) pr.date = log.date;
+        if (!pr.bestSet) pr.bestSet = topSet(entry.sets);
+        if (sessionBest > pr.bestE1rm) {
+          pr.bestE1rm = sessionBest;
+          pr.bestSet = topSet(entry.sets);
+          pr.date = log.date;
+        }
+      });
+    });
+    return Object.keys(map).map(function (k) {
+      var pr = map[k];
+      var latest = pr.sessions[0] || { best: 0 };
+      var previous = pr.sessions[1] || { best: 0 };
+      pr.latestE1rm = round(latest.best, 1);
+      pr.previousE1rm = round(previous.best, 1);
+      pr.bestE1rm = round(pr.bestE1rm, 1);
+      pr.trend = latest.best > 0 && previous.best > 0 && latest.best !== previous.best
+        ? round((latest.best - previous.best) / previous.best * 100, 1)
+        : null;
+      delete pr.sessions;
+      return pr;
+    }).sort(function (a, b) {
+      if (b.bestE1rm !== a.bestE1rm) return b.bestE1rm - a.bestE1rm;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Calendar / aggregate stats
+     ------------------------------------------------------------------------ */
+  function startOfWeek(date) {
+    var d = new Date(date);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+  }
+
+  function thisWeekLogs() {
+    var start = startOfWeek(new Date());
+    return state.logs.filter(function (log) { return new Date(log.date) >= start; });
+  }
+
+  function logVolume(log) {
+    var vol = 0;
+    (log.entries || []).forEach(function (entry) {
+      (entry.sets || []).forEach(function (s) { vol += num(s.weightKg, 0) * num(s.reps, 0); });
+    });
+    return vol;
+  }
+
+  function logSets(log) {
+    var count = 0;
+    (log.entries || []).forEach(function (entry) { count += entry.sets ? entry.sets.length : 0; });
+    return count;
+  }
+
+  function totalVolume() {
+    return state.logs.reduce(function (sum, log) { return sum + logVolume(log); }, 0);
+  }
+
+  function totalSets() {
+    return state.logs.reduce(function (sum, log) { return sum + logSets(log); }, 0);
+  }
+
+  function prSummary() {
+    return computePRs().filter(function (p) { return p.bestE1rm > 0; });
+  }
+
+  function weeklySeries(weeks) {
+    var count = weeks || 8;
+    var series = [];
+    var currentStart = startOfWeek(new Date());
+    for (var i = count - 1; i >= 0; i -= 1) {
+      var start = new Date(currentStart);
+      start.setDate(start.getDate() - i * 7);
+      var end = new Date(start);
+      end.setDate(end.getDate() + 7);
+      var logs = state.logs.filter(function (log) {
+        var d = new Date(log.date);
+        return d >= start && d < end;
+      });
+      var volume = logs.reduce(function (sum, l) { return sum + logVolume(l); }, 0);
+      var sets = logs.reduce(function (sum, l) { return sum + logSets(l); }, 0);
+      series.push({
+        start: start,
+        end: end,
+        volume: round(volume, 0),
+        sets: sets,
+        sessions: logs.length,
+        label: start.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        isCurrent: i === 0
+      });
+    }
+    return series;
+  }
+
+  function sessionStreak() {
+    if (!state.logs.length) return 0;
+    var weeks = {};
+    state.logs.forEach(function (log) {
+      var d = startOfWeek(log.date);
+      weeks[d.toISOString().slice(0, 10)] = true;
+    });
+    var cursor = startOfWeek(new Date());
+    var streak = 0;
+    while (weeks[cursor.toISOString().slice(0, 10)]) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 7);
+    }
+    return streak;
+  }
+
+  function nutrition(profile) {
+    var p = profile || state.profile;
+    var goal = D.goalById(p.goal);
+    var bw = clamp(num(p.bodyweightKg, 75), 25, 350);
+    var calories = Math.round(bw * goal.calories / 10) * 10;
+    var protein = Math.round(bw * goal.protein);
+    var fat = Math.round(bw * 0.8);
+    var carbs = Math.max(0, Math.round((calories - protein * 4 - fat * 9) / 4));
+    return { calories: calories, protein: protein, fat: fat, carbs: carbs, bodyweightKg: bw };
+  }
+
+  function programWeek(program) {
+    if (!program || !program.createdAt) return 1;
+    var days = Math.max(1, Math.floor((Date.now() - new Date(program.createdAt).getTime()) / 604800000) + 1);
+    return days;
+  }
+
+  function nextDay(program) {
+    if (!program || !program.days.length) return null;
+    if (state.activeSession) {
+      var activeDay = program.days.filter(function (d) { return d.id === state.activeSession.dayId; })[0];
+      if (activeDay) return activeDay;
+    }
+    if (!state.logs.length) return program.days[0];
+    var last = sortedLogsDesc()[0];
+    var index = program.days.findIndex(function (d) { return d.id === last.dayId; });
+    if (index === -1) return program.days[0];
+    return program.days[(index + 1) % program.days.length];
+  }
+
+  function weekDayCompletion(program) {
+    if (!program) return [];
+    var start = startOfWeek(new Date());
+    return program.days.map(function (day) {
+      var done = state.logs.some(function (log) {
+        return log.dayId === day.id && new Date(log.date) >= start;
+      });
+      return { day: day, done: done };
+    });
+  }
+
+  function findSessionEntry(log, exerciseId) {
+    return (log.entries || []).find(function (e) { return e.exerciseId === exerciseId; }) || null;
+  }
+
+  function exportPayload() {
+    return {
+      app: 'FitCheck',
+      schema: 1,
+      exportedAt: new Date().toISOString(),
+      state: clone(state)
+    };
+  }
+
+  function importPayload(raw) {
+    if (!raw || typeof raw !== 'object') throw new Error('This file is not a FitCheck backup.');
+    var incoming = raw.app === 'FitCheck' && raw.state ? raw.state : raw;
+    if (!incoming || typeof incoming !== 'object' || (!incoming.program && !Array.isArray(incoming.logs))) {
+      throw new Error('No FitCheck program or history found in this file.');
+    }
+    var next = sanitizeState(incoming);
+    state = next;
+    save();
+    return state;
+  }
+
+  FC.store = {
+    uid: uid,
+    defaultState: defaultState,
+    load: load,
+    save: save,
+    get: get,
+    replace: replace,
+    reset: reset,
+    applyTheme: applyTheme,
+    setTheme: setTheme,
+    setUnits: setUnits,
+    toDisplayWeight: toDisplayWeight,
+    toKg: toKg,
+    formatWeight: formatWeight,
+    formatVolume: formatVolume,
+    incrementKg: incrementKg,
+    round: round,
+    clamp: clamp,
+    num: num,
+    programVolume: programVolume,
+    volumeZone: volumeZone,
+    plannedSets: plannedSets,
+    lastEntryForExercise: lastEntryForExercise,
+    estimated1RM: estimated1RM,
+    bestE1rm: bestE1rm,
+    topSet: topSet,
+    allSetsDone: allSetsDone,
+    hitTopRange: hitTopRange,
+    maxWeight: maxWeight,
+    progressionFor: progressionFor,
+    computePRs: computePRs,
+    sortedLogsDesc: sortedLogsDesc,
+    thisWeekLogs: thisWeekLogs,
+    startOfWeek: startOfWeek,
+    logVolume: logVolume,
+    logSets: logSets,
+    totalVolume: totalVolume,
+    totalSets: totalSets,
+    prSummary: prSummary,
+    weeklySeries: weeklySeries,
+    sessionStreak: sessionStreak,
+    nutrition: nutrition,
+    programWeek: programWeek,
+    nextDay: nextDay,
+    weekDayCompletion: weekDayCompletion,
+    findSessionEntry: findSessionEntry,
+    exportPayload: exportPayload,
+    importPayload: importPayload,
+    clone: clone
+  };
+})();

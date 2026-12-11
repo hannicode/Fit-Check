@@ -1,0 +1,376 @@
+/* FitCheck — application bootstrap, routing and event delegation. */
+(function () {
+  'use strict';
+
+  var FC = window.FC = window.FC || {};
+  var D = FC.data;
+  var S = FC.store;
+  var UI = FC.ui;
+
+  var viewEl = null;
+  var currentView = 'landing';
+  var knownViews = ['landing', 'dashboard', 'program', 'progress', 'session'];
+  var suppressHash = false;
+
+  function validView(view) {
+    var state = S.get();
+    if (!state.program) return 'landing';
+    if (knownViews.indexOf(view) === -1) return 'dashboard';
+    if (view === 'landing') return 'dashboard';
+    if (view === 'session' && !state.activeSession) return 'dashboard';
+    return view;
+  }
+
+  function titleFor(view) {
+    var state = S.get();
+    var base = 'FitCheck — Science-Based Program Maker & Double Progression Tracker';
+    if (view === 'landing') return base;
+    if (view === 'dashboard' && state.program) return state.program.name + ' — FitCheck';
+    if (view === 'program') return 'Program — FitCheck';
+    if (view === 'progress') return 'Progress — FitCheck';
+    if (view === 'session' && state.activeSession) return state.activeSession.dayName + ' — FitCheck';
+    return base;
+  }
+
+  function paint(view) {
+    if (!viewEl) return;
+    var state = S.get();
+    currentView = view;
+    if (view === 'landing') viewEl.innerHTML = UI.renderLanding();
+    else if (view === 'program') viewEl.innerHTML = UI.renderProgram();
+    else if (view === 'progress') viewEl.innerHTML = UI.renderProgress();
+    else if (view === 'session') viewEl.innerHTML = FC.session.render();
+    else viewEl.innerHTML = UI.renderDashboard();
+
+    UI.syncChrome(view);
+    document.title = titleFor(view);
+
+    if (view === 'session') FC.session.mounted();
+    else FC.session.unmount();
+  }
+
+  function refresh() {
+    var state = S.get();
+    var view = validView(currentView);
+    paint(view);
+    if (view !== currentView) {
+      try { history.replaceState(null, '', view === 'dashboard' ? location.pathname : '#' + view); } catch (err) { /* noop */ }
+    }
+    return state;
+  }
+
+  function navigate(view, updateHash) {
+    var target = validView(view);
+    paint(target);
+    window.scrollTo(0, 0);
+    if (updateHash !== false) {
+      var nextHash = target === 'dashboard' ? location.pathname : '#' + target;
+      if (location.hash !== ('#' + target) && location.pathname + location.hash !== nextHash) {
+        suppressHash = true;
+        try { history.replaceState(null, '', nextHash); } catch (err) { /* noop */ }
+        setTimeout(function () { suppressHash = false; }, 0);
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Data portability
+     ------------------------------------------------------------------------ */
+  function exportData() {
+    var payload = S.exportPayload();
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    var stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = 'fitcheck-backup-' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    UI.toast('Backup exported as JSON.', 'good');
+  }
+
+  function readImport(file) {
+    if (!file) return;
+    file.text().then(function (text) {
+      var raw;
+      try { raw = JSON.parse(text); } catch (err) {
+        UI.toast('That file is not valid JSON.', 'bad');
+        return;
+      }
+      var incoming = raw && raw.app === 'FitCheck' && raw.state ? raw.state : raw;
+      if (!incoming || typeof incoming !== 'object' || (!incoming.program && !Array.isArray(incoming.logs))) {
+        UI.toast('No FitCheck program or history found in that backup.', 'bad');
+        return;
+      }
+      var summary = [];
+      if (incoming.program && incoming.program.days) summary.push(incoming.program.days.length + ' training days');
+      if (Array.isArray(incoming.logs)) summary.push(incoming.logs.length + ' logged sessions');
+      UI.confirm({
+        title: 'Import this backup?',
+        message: 'This replaces the current program, profile, settings and history with the file contents. ' + (summary.length ? 'The file contains ' + summary.join(' and ') + '.' : ''),
+        confirmLabel: 'Import backup',
+        danger: true,
+        onConfirm: function () {
+          try {
+            S.importPayload(raw);
+            var state = S.get();
+            S.applyTheme(state.settings.theme);
+            FC.session.stopTimer(true);
+            UI.closeModal();
+            navigate(state.program ? 'dashboard' : 'landing');
+            UI.toast('Backup restored.', 'good');
+          } catch (err) {
+            UI.toast(err.message || 'Could not import that backup.', 'bad');
+          }
+        }
+      });
+    }).catch(function () {
+      UI.toast('Could not read that file.', 'bad');
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Actions
+     ------------------------------------------------------------------------ */
+  function setUnits(units) {
+    var state = S.get();
+    if (state.settings.units === units) return;
+    S.setUnits(units);
+    UI.syncChrome(currentView);
+    if (UI.isSettingsOpen()) UI.openSettings();
+    else refresh();
+  }
+
+  function removeExercise(dayId, exId) {
+    var state = S.get();
+    var program = state.program;
+    if (!program) return;
+    var day = program.days.filter(function (d) { return d.id === dayId; })[0];
+    if (!day) return;
+    var ex = day.exercises.filter(function (e) { return e.id === exId; })[0];
+    if (!ex) return;
+    UI.confirm({
+      title: 'Remove exercise?',
+      message: ex.name + ' will be removed from ' + day.name + '. You can add it again from the exercise library.',
+      confirmLabel: 'Remove exercise',
+      danger: true,
+      onConfirm: function () {
+        day.exercises = day.exercises.filter(function (e) { return e.id !== exId; });
+        S.save();
+        refresh();
+        UI.toast('Exercise removed.');
+      }
+    });
+  }
+
+  function resetAll() {
+    UI.confirm({
+      title: 'Clear all FitCheck data?',
+      message: 'This deletes your program, session history, personal records, profile and settings from this browser. Export a backup first if there is anything you want to keep.',
+      confirmLabel: 'Delete everything',
+      danger: true,
+      onConfirm: function () {
+        S.reset();
+        S.applyTheme('obsidian');
+        FC.session.stopTimer(true);
+        UI.closeModal();
+        navigate('landing');
+        UI.toast('All local FitCheck data cleared.');
+      }
+    });
+  }
+
+  function handleAction(el, event) {
+    var action = el.getAttribute('data-action');
+    if (!action) return false;
+    var state = S.get();
+    var tag = el.tagName.toLowerCase();
+    if (tag === 'a' || el.closest('a')) event.preventDefault();
+
+    switch (action) {
+      case 'go-home':
+        navigate(state.program ? 'dashboard' : 'landing');
+        return true;
+      case 'navigate':
+        navigate(el.getAttribute('data-view'));
+        return true;
+      case 'new-program':
+        UI.openWizard();
+        return true;
+      case 'open-settings':
+        UI.openSettings();
+        return true;
+      case 'close-modal':
+        UI.closeModal();
+        return true;
+      case 'set-units':
+        setUnits(el.getAttribute('data-units'));
+        return true;
+      case 'set-theme':
+        UI.setThemeUI(el.getAttribute('data-theme'));
+        UI.syncChrome(currentView);
+        return true;
+      case 'scroll-how': {
+        var target = document.getElementById('how-it-works');
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return true;
+      }
+
+      /* Wizard */
+      case 'wiz-set': UI.wizardSet(el.getAttribute('data-key'), el.getAttribute('data-value')); return true;
+      case 'wiz-theme': UI.wizardTheme(el.getAttribute('data-theme')); return true;
+      case 'wiz-next': UI.wizardNext(); return true;
+      case 'wiz-back': UI.wizardPrev(); return true;
+      case 'wiz-generate': UI.wizardGenerate(); return true;
+      case 'wiz-cancel': UI.closeModal(); return true;
+
+      /* Program editing */
+      case 'edit-exercise': UI.openExerciseEdit(el.getAttribute('data-day'), el.getAttribute('data-ex')); return true;
+      case 'swap-exercise': UI.openSwapExercise(el.getAttribute('data-day'), el.getAttribute('data-ex')); return true;
+      case 'add-exercise': UI.openAddExercise(el.getAttribute('data-day')); return true;
+      case 'rename-day': UI.renameDay(el.getAttribute('data-day')); return true;
+      case 'remove-exercise': removeExercise(el.getAttribute('data-day'), el.getAttribute('data-ex')); return true;
+      case 'perform-swap':
+        UI.swapProgramExercise(el.getAttribute('data-day'), el.getAttribute('data-ex'), el.getAttribute('data-exercise'));
+        return true;
+      case 'perform-add':
+        UI.addProgramExercise(el.getAttribute('data-day'), el.getAttribute('data-exercise'));
+        return true;
+
+      /* Session */
+      case 'start-session': FC.session.start(el.getAttribute('data-day')); return true;
+      case 'resume-session': navigate('session'); return true;
+      case 'finish-session': FC.session.finish(); return true;
+      case 'discard-session': FC.session.discard(); return true;
+      case 'toggle-set': FC.session.toggleSet(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10)); return true;
+      case 'add-set': FC.session.addSet(parseInt(el.getAttribute('data-entry'), 10)); return true;
+      case 'start-rest': FC.session.startRest(parseInt(el.getAttribute('data-rest'), 10)); return true;
+      case 'timer-pause': FC.session.pauseResume(); return true;
+      case 'timer-add': FC.session.addTime(); return true;
+      case 'timer-skip': FC.session.skipRest(); return true;
+
+      /* Progress & data */
+      case 'view-log': UI.openLogDetails(el.getAttribute('data-log')); return true;
+      case 'export-data': exportData(); return true;
+      case 'import-data': {
+        var fileInput = document.getElementById('import-file');
+        if (fileInput) fileInput.click();
+        return true;
+      }
+      case 'reset-data': resetAll(); return true;
+      default:
+        return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Delegated events
+     ------------------------------------------------------------------------ */
+  function onDocumentClick(event) {
+    var el = event.target.closest('[data-action]');
+    if (!el) return;
+    if (handleAction(el, event)) event.preventDefault();
+  }
+
+  function onDocumentInput(event) {
+    var target = event.target;
+    if (target.matches('[data-session-field]')) {
+      FC.session.setField(
+        parseInt(target.getAttribute('data-entry'), 10),
+        parseInt(target.getAttribute('data-set'), 10),
+        target.getAttribute('data-session-field'),
+        target.value
+      );
+      return;
+    }
+    if (target.matches('[data-wizard-input]')) {
+      UI.wizardText(target.getAttribute('data-wizard-input'), target.value);
+      return;
+    }
+    if (target.matches('[data-setting="bodyweight"]')) {
+      var kg = S.clamp(S.toKg(target.value, S.get().settings.units) || 75, 25, 350);
+      S.get().profile.bodyweightKg = kg;
+      S.save();
+      var output = document.querySelector('[data-nutrition-container="settings"]');
+      if (output) output.innerHTML = UI.nutritionOutputHTML(S.get().profile, 'settings');
+      var summary = document.querySelector('[data-nutrition-summary="settings"]');
+      if (summary) {
+        var n = S.nutrition(S.get().profile);
+        summary.textContent = n.protein + ' g protein · ' + n.calories.toLocaleString('en-US') + ' kcal · ' + n.carbs + ' g carbs · ' + n.fat + ' g fat.';
+      }
+    }
+  }
+
+  function onDocumentChange(event) {
+    var target = event.target;
+    if (target.matches('[data-session-field]')) {
+      FC.session.setField(
+        parseInt(target.getAttribute('data-entry'), 10),
+        parseInt(target.getAttribute('data-set'), 10),
+        target.getAttribute('data-session-field'),
+        target.value
+      );
+    }
+  }
+
+  function onDocumentKeydown(event) {
+    if (event.key === 'Enter' && event.target.matches('[data-session-field]')) {
+      event.preventDefault();
+      var entry = event.target.getAttribute('data-entry');
+      var set = event.target.getAttribute('data-set');
+      var btn = document.querySelector('[data-action="toggle-set"][data-entry="' + entry + '"][data-set="' + set + '"]');
+      if (btn) btn.click();
+    }
+  }
+
+  function onHashChange() {
+    if (suppressHash) return;
+    var view = (location.hash || '').replace('#', '');
+    if (!view) view = S.get().program ? 'dashboard' : 'landing';
+    if (validView(view) !== currentView) navigate(view, false);
+  }
+
+  function init() {
+    viewEl = document.getElementById('view');
+    var state = S.load();
+    S.applyTheme(state.settings.theme);
+    UI.syncChrome('landing');
+
+    var fileInput = document.getElementById('import-file');
+    if (fileInput) {
+      fileInput.addEventListener('change', function () {
+        var file = this.files && this.files[0];
+        this.value = '';
+        readImport(file);
+      });
+    }
+
+    document.addEventListener('click', onDocumentClick);
+    document.addEventListener('input', onDocumentInput);
+    document.addEventListener('change', onDocumentChange);
+    document.addEventListener('keydown', onDocumentKeydown);
+    window.addEventListener('hashchange', onHashChange);
+
+    var initial = (location.hash || '').replace('#', '');
+    if (!initial || initial === 'home') initial = state.program ? 'dashboard' : 'landing';
+    navigate(initial);
+
+    // Keep the dock's rest timer visible if the app resumes.
+    if (state.activeSession && initial !== 'session') {
+      UI.toast('An unfinished session is waiting. Resume it when you are ready.');
+    }
+  }
+
+  FC.app = {
+    navigate: navigate,
+    refresh: refresh,
+    currentView: function () { return currentView; },
+    exportData: exportData,
+    importData: readImport
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
