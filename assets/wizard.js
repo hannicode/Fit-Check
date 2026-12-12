@@ -261,6 +261,7 @@
       title: state.program ? 'New program' : 'Build your program',
       subtitle: 'Four decisions. One complete, editable weekly block.',
       size: 'lg',
+      className: 'modal-fit',
       body: '<div id="wizard-root"></div>',
       bodyClass: 'flush',
       onClose: function () {
@@ -343,6 +344,7 @@
     state.settings.theme = draft.theme;
     S.applyTheme(draft.theme);
     S.save();
+    if (FC.session) FC.session.stopTimer(true);
 
     wizardState.generated = true;
     UI.closeModal();

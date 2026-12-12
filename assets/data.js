@@ -172,10 +172,10 @@
   ];
 
   var THEMES = [
-    { id: 'obsidian', name: 'Obsidian Telemetry', mode: 'Dark', note: 'Near-black canvas, signal-lime accents, quiet hairlines.', swatches: ['#0a0b0d', '#16191e', '#c9f25f', '#f3f4f6'] },
-    { id: 'chalk', name: 'Chalk & Slate', mode: 'Light', note: 'Paper-white surfaces, ink typography, slate-blue accent.', swatches: ['#f2f2ed', '#ffffff', '#234f70', '#14161a'] },
-    { id: 'sand', name: 'Warm Sand', mode: 'Light', note: 'Warm neutrals and a terracotta accent. Softer, editorial.', swatches: ['#f1ebe0', '#faf6ed', '#a74a2b', '#221d16'] },
-    { id: 'cobalt', name: 'Cobalt Lab', mode: 'Dark', note: 'Deep navy, electric blue data accents, clinical contrast.', swatches: ['#061120', '#102338', '#5c9dff', '#edf4ff'] }
+    { id: 'obsidian', name: 'Obsidian Telemetry', short: 'Obsidian', mode: 'Dark', note: 'Near-black canvas, signal-lime accents, quiet hairlines.', swatches: ['#0a0b0d', '#16191e', '#c9f25f', '#f3f4f6'] },
+    { id: 'chalk', name: 'Chalk & Slate', short: 'Chalk', mode: 'Light', note: 'Paper-white surfaces, ink typography, slate-blue accent.', swatches: ['#f2f2ed', '#ffffff', '#234f70', '#14161a'] },
+    { id: 'sand', name: 'Warm Sand', short: 'Sand', mode: 'Light', note: 'Warm neutrals and a terracotta accent. Softer, editorial.', swatches: ['#f1ebe0', '#faf6ed', '#a74a2b', '#221d16'] },
+    { id: 'cobalt', name: 'Cobalt Lab', short: 'Cobalt', mode: 'Dark', note: 'Deep navy, electric blue data accents, clinical contrast.', swatches: ['#061120', '#102338', '#5c9dff', '#edf4ff'] }
   ];
 
   var THEME_MAP = {};

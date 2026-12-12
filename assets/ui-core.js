@@ -119,7 +119,7 @@
         '<span class="vol-name">' + esc(row.name) + '</span>' +
         '<div class="vol-track" role="img" aria-label="' + esc(row.name + ': ' + fmtSets(row.total) + ' sets per week, ' + row.zone.label + ' zone') + '">' +
           '<span class="vol-zone" style="left:' + left.toFixed(1) + '%;width:' + width.toFixed(1) + '%"></span>' +
-          '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
+          '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : row.zone.id === 'high' ? ' is-high' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
         '</div>' +
         '<div class="vol-end">' +
           '<span class="vol-value">' + fmtSets(row.total) + ' <span>/ ' + label.max + '</span></span>' +
@@ -136,7 +136,7 @@
       return '<div class="mini-vol-row">' +
         '<span class="vol-name">' + esc(row.name) + '</span>' +
         '<div class="vol-track" title="' + esc(fmtSets(row.total) + ' sets/week · ' + row.zone.label) + '">' +
-          '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
+          '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : row.zone.id === 'high' ? ' is-high' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
         '</div>' +
         '<span class="vol-value">' + fmtSets(row.total) + '</span>' +
       '</div>';
@@ -244,9 +244,10 @@
     modalState.previousFocus = document.activeElement;
     var sizes = { sm: 'modal-sm', md: 'modal-md', lg: 'modal-lg' };
     var sizeClass = sizes[opts.size] || '';
+    var extraClass = opts.className ? ' ' + opts.className : '';
     var footer = opts.footer ? '<div class="modal-foot">' + opts.footer + '</div>' : '';
     root.innerHTML = '<div class="modal-backdrop" data-modal-backdrop>' +
-      '<section class="modal ' + sizeClass + '" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">' +
+      '<section class="modal ' + sizeClass + extraClass + '" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">' +
         '<header class="modal-head">' +
           '<div class="modal-head-copy">' +
             '<h2 class="modal-title" id="modal-title">' + esc(opts.title || '') + '</h2>' +
@@ -349,7 +350,7 @@
     });
     var theme = D.themeById(state.settings.theme);
     var label = document.getElementById('theme-label');
-    if (label) label.textContent = theme.name.split(' ')[0];
+    if (label) label.textContent = theme.short || theme.name.split(' ')[0];
     document.querySelectorAll('.unit-btn').forEach(function (btn) {
       var active = btn.getAttribute('data-units') === state.settings.units;
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -360,11 +361,14 @@
 
   function setThemeUI(themeId) {
     S.setTheme(themeId);
+    var theme = D.themeById(themeId);
     document.querySelectorAll('[data-theme-card]').forEach(function (card) {
-      var selected = card.getAttribute('data-theme-card') === themeId;
+      var selected = card.getAttribute('data-theme-card') === theme.id;
       card.classList.toggle('is-selected', selected);
       card.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
+    var modeLabel = document.querySelector('[data-theme-mode]');
+    if (modeLabel) modeLabel.textContent = theme.mode + ' · ' + theme.name;
     syncChrome(FC.app && FC.app.currentView ? FC.app.currentView() : '');
   }
 

@@ -51,10 +51,11 @@
 
   function refresh() {
     var state = S.get();
+    var previous = currentView;
     var view = validView(currentView);
     paint(view);
-    if (view !== currentView) {
-      try { history.replaceState(null, '', view === 'dashboard' ? location.pathname : '#' + view); } catch (err) { /* noop */ }
+    if (view !== previous) {
+      try { history.replaceState(null, '', view === 'dashboard' || view === 'landing' ? location.pathname : '#' + view); } catch (err) { /* noop */ }
     }
     return state;
   }
@@ -64,7 +65,7 @@
     paint(target);
     window.scrollTo(0, 0);
     if (updateHash !== false) {
-      var nextHash = target === 'dashboard' ? location.pathname : '#' + target;
+      var nextHash = target === 'dashboard' || target === 'landing' ? location.pathname : '#' + target;
       if (location.hash !== ('#' + target) && location.pathname + location.hash !== nextHash) {
         suppressHash = true;
         try { history.replaceState(null, '', nextHash); } catch (err) { /* noop */ }
@@ -316,7 +317,7 @@
   }
 
   function onDocumentKeydown(event) {
-    if (event.key === 'Enter' && event.target.matches('[data-session-field]')) {
+    if (event.key === 'Enter' && event.target.matches('input[data-session-field]')) {
       event.preventDefault();
       var entry = event.target.getAttribute('data-entry');
       var set = event.target.getAttribute('data-set');

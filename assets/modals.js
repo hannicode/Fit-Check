@@ -56,7 +56,7 @@
             '<button type="button" data-action="set-units" data-units="kg" aria-pressed="' + (units === 'kg' ? 'true' : 'false') + '">kg</button>' +
             '<button type="button" data-action="set-units" data-units="lb" aria-pressed="' + (units === 'lb' ? 'true' : 'false') + '">lbs</button>' +
           '</div></div>' +
-          '<div class="field"><span class="field-label">Theme mode</span><div class="help" style="padding-top:8px">' + esc(D.themeById(state.settings.theme).mode) + ' · ' + esc(D.themeById(state.settings.theme).name) + '</div></div>' +
+          '<div class="field"><span class="field-label">Theme mode</span><div class="help" style="padding-top:8px"><span data-theme-mode>' + esc(D.themeById(state.settings.theme).mode) + ' · ' + esc(D.themeById(state.settings.theme).name) + '</span></div></div>' +
         '</div>' +
       '</section>' +
       '<div class="settings-divider"></div>' +
@@ -296,11 +296,12 @@
     var lib = D.exerciseById(newExerciseId);
     if (!found || !lib) { UI.toast('Could not swap that exercise.', 'bad'); return; }
     var ex = found.ex;
+    var previousMuscle = ex.muscle;
     ex.exerciseId = lib.id;
     ex.name = lib.name;
     ex.muscle = lib.muscle;
     ex.secondary = lib.secondary.slice();
-    if (lib.muscle !== ex.muscle) ex.priority = false;
+    if (lib.muscle !== previousMuscle) ex.priority = false;
     S.save();
     UI.closeModal();
     if (FC.app) FC.app.refresh();
