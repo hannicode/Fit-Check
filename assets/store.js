@@ -41,7 +41,10 @@
         equipment: 'gym',
         goal: 'muscle',
         priority: '',
-        bodyweightKg: 75
+        bodyweightKg: 75,
+        heightCm: 175,
+        age: 25,
+        sex: 'male'
       },
       settings: {
         theme: 'obsidian',
@@ -182,6 +185,9 @@
     base.profile.goal = ['muscle', 'lose', 'gain', 'strength'].indexOf(profile.goal) > -1 ? profile.goal : 'muscle';
     base.profile.priority = D.MUSCLE_MAP[profile.priority] ? profile.priority : '';
     base.profile.bodyweightKg = clamp(num(profile.bodyweightKg, 75), 25, 350);
+    base.profile.heightCm = clamp(num(profile.heightCm, 175), 120, 250);
+    base.profile.age = clamp(Math.round(num(profile.age, 25)), 14, 90);
+    base.profile.sex = profile.sex === 'female' ? 'female' : 'male';
 
     var settings = raw.settings || {};
     base.settings.theme = D.themeById(settings.theme).id;
@@ -567,15 +573,45 @@
     return streak;
   }
 
+  function activityFactor(days) {
+    var d = clamp(Math.round(num(days, 3)), 2, 6);
+    if (d >= 6) return 1.65;
+    if (d >= 4) return 1.55;
+    return 1.375;
+  }
+
   function nutrition(profile) {
     var p = profile || state.profile;
     var goal = D.goalById(p.goal);
     var bw = clamp(num(p.bodyweightKg, 75), 25, 350);
-    var calories = Math.round(bw * goal.calories / 10) * 10;
-    var protein = Math.round(bw * goal.protein);
+    var height = clamp(num(p.heightCm, 175), 120, 250);
+    var age = clamp(Math.round(num(p.age, 25)), 14, 90);
+    var sex = p.sex === 'female' ? 'female' : 'male';
+    var days = clamp(Math.round(num(p.days, 3)), 2, 6);
+    var bmr = 10 * bw + 6.25 * height - 5 * age + (sex === 'female' ? -161 : 5);
+    var factor = activityFactor(days);
+    var tdee = bmr * factor;
+    var calories = Math.round((tdee + num(goal.surplus, 0)) / 10) * 10;
+    var proteinFactor = num(goal.proteinLb, 0.9);
+    var protein = Math.round(bw * LB * proteinFactor);
     var fat = Math.round(bw * 0.8);
     var carbs = Math.max(0, Math.round((calories - protein * 4 - fat * 9) / 4));
-    return { calories: calories, protein: protein, fat: fat, carbs: carbs, bodyweightKg: bw };
+    return {
+      calories: calories,
+      protein: protein,
+      fat: fat,
+      carbs: carbs,
+      bodyweightKg: bw,
+      heightCm: height,
+      age: age,
+      sex: sex,
+      days: days,
+      bmr: Math.round(bmr),
+      tdee: Math.round(tdee),
+      activity: factor,
+      proteinLb: proteinFactor,
+      goal: goal.id
+    };
   }
 
   function programWeek(program) {
@@ -674,6 +710,7 @@
     prSummary: prSummary,
     weeklySeries: weeklySeries,
     sessionStreak: sessionStreak,
+    activityFactor: activityFactor,
     nutrition: nutrition,
     programWeek: programWeek,
     nextDay: nextDay,

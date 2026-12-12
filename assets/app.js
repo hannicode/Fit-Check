@@ -209,6 +209,23 @@
       case 'set-units':
         setUnits(el.getAttribute('data-units'));
         return true;
+      case 'bio-unit': {
+        var bioUnitSource = el.closest('[data-bio-source]');
+        var bioUnitName = bioUnitSource ? bioUnitSource.getAttribute('data-bio-source') : '';
+        var kind = el.getAttribute('data-bio-kind');
+        var unit = el.getAttribute('data-bio-unit');
+        if (bioUnitName === 'wizard' && UI.wizardBioUnit) UI.wizardBioUnit(kind, unit);
+        else if (bioUnitName === 'settings' && UI.settingsBioUnit) UI.settingsBioUnit(kind, unit);
+        return true;
+      }
+      case 'bio-sex': {
+        var bioSexSource = el.closest('[data-bio-source]');
+        var bioSexName = bioSexSource ? bioSexSource.getAttribute('data-bio-source') : '';
+        var sex = el.getAttribute('data-bio-sex');
+        if (bioSexName === 'wizard' && UI.wizardBioSex) UI.wizardBioSex(sex);
+        else if (bioSexName === 'settings' && UI.settingsBioSex) UI.settingsBioSex(sex);
+        return true;
+      }
       case 'set-theme':
         UI.setThemeUI(el.getAttribute('data-theme'));
         UI.syncChrome(currentView);
@@ -290,17 +307,12 @@
       UI.wizardText(target.getAttribute('data-wizard-input'), target.value);
       return;
     }
-    if (target.matches('[data-setting="bodyweight"]')) {
-      var kg = S.clamp(S.toKg(target.value, S.get().settings.units) || 75, 25, 350);
-      S.get().profile.bodyweightKg = kg;
-      S.save();
-      var output = document.querySelector('[data-nutrition-container="settings"]');
-      if (output) output.innerHTML = UI.nutritionOutputHTML(S.get().profile, 'settings');
-      var summary = document.querySelector('[data-nutrition-summary="settings"]');
-      if (summary) {
-        var n = S.nutrition(S.get().profile);
-        summary.textContent = n.protein + ' g protein · ' + n.calories.toLocaleString('en-US') + ' kcal · ' + n.carbs + ' g carbs · ' + n.fat + ' g fat.';
-      }
+    if (target.matches('[data-bio-field]')) {
+      var bioSource = target.closest('[data-bio-source]');
+      var bioName = bioSource ? bioSource.getAttribute('data-bio-source') : '';
+      var bioField = target.getAttribute('data-bio-field');
+      if (bioName === 'wizard' && UI.wizardBioField) UI.wizardBioField(bioField, target.value);
+      else if (bioName === 'settings' && UI.settingsBioField) UI.settingsBioField(bioField, target.value);
     }
   }
 

@@ -149,6 +149,87 @@
       '<div><div class="label">Protein</div><div class="value">' + n.protein + ' g</div></div>' +
       '<div><div class="label">Calories</div><div class="value">' + n.calories.toLocaleString('en-US') + '</div></div>' +
       '<div><div class="label">Carbs</div><div class="value">' + n.carbs + ' g</div></div>' +
+      '<div><div class="label">Fats</div><div class="value">' + n.fat + ' g</div></div>' +
+    '</div>' +
+    '<div class="nutrition-meta" data-nutrition-meta="' + esc(id || '') + '">' +
+      'BMR ' + n.bmr.toLocaleString('en-US') + ' · TDEE ' + n.tdee.toLocaleString('en-US') +
+      ' · activity ' + n.activity.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + '×' +
+      ' · ' + n.proteinLb.toFixed(2).replace(/0$/, '') + ' g/lb protein' +
+    '</div>';
+  }
+
+  function heightParts(heightCm) {
+    var totalInches = (heightCm || 175) / 2.54;
+    var feet = Math.floor(totalInches / 12);
+    var inches = Math.round(totalInches - feet * 12);
+    if (inches >= 12) { feet += 1; inches = 0; }
+    return { feet: feet, inches: inches };
+  }
+
+  function bioSeg(kind, value, options) {
+    return '<div class="units-seg bio-seg" role="group" aria-label="' + esc(kind === 'weight' ? 'Bodyweight units' : 'Height units') + '">' +
+      options.map(function (unit) {
+        var label = kind === 'weight' && unit === 'lb' ? 'lbs' : unit;
+        return '<button type="button" data-action="bio-unit" data-bio-kind="' + esc(kind) + '" data-bio-unit="' + esc(unit) + '" aria-pressed="' + (value === unit ? 'true' : 'false') + '">' + esc(label) + '</button>';
+      }).join('') +
+    '</div>';
+  }
+
+  function biometricsHTML(profile, opts) {
+    var p = profile || {};
+    var o = opts || {};
+    var source = o.source || 'default';
+    var weightUnit = o.weightUnit === 'lb' ? 'lb' : 'kg';
+    var heightUnit = o.heightUnit === 'ft' ? 'ft' : 'cm';
+    var height = Math.round(S.num(p.heightCm, 175));
+    var parts = heightParts(height);
+    var bodyweight = S.toDisplayWeight(S.num(p.bodyweightKg, 75), weightUnit);
+    var age = Math.round(S.num(p.age, 25));
+    var sex = p.sex === 'female' ? 'female' : 'male';
+    var id = 'bio-' + source;
+
+    var heightInputs;
+    if (heightUnit === 'ft') {
+      heightInputs = '<div class="bio-split">' +
+        '<label class="bio-mini" for="' + id + '-ft"><input class="input num" id="' + id + '-ft" type="number" min="3" max="8" step="1" inputmode="numeric" value="' + esc(parts.feet) + '" data-bio-field="heightFt" aria-label="Height feet"><span>ft</span></label>' +
+        '<label class="bio-mini" for="' + id + '-in"><input class="input num" id="' + id + '-in" type="number" min="0" max="11" step="0.5" inputmode="decimal" value="' + esc(parts.inches) + '" data-bio-field="heightIn" aria-label="Height inches"><span>in</span></label>' +
+      '</div>';
+    } else {
+      heightInputs = '<div class="bio-value">' +
+        '<input class="input num" id="' + id + '-height" type="number" min="120" max="250" step="1" inputmode="numeric" value="' + esc(height) + '" data-bio-field="heightCm" aria-label="Height in centimetres">' +
+        '<span class="bio-suffix">cm</span>' +
+      '</div>';
+    }
+
+    return '<div class="bio-grid' + (o.layout === 'stack' ? ' is-stack' : '') + '" data-bio-source="' + esc(source) + '">' +
+      '<div class="bio-cell">' +
+        '<label class="bio-label" for="' + id + '-bodyweight">Bodyweight</label>' +
+        '<div class="bio-control">' +
+          '<div class="bio-value"><input class="input num" id="' + id + '-bodyweight" type="number" min="1" step="0.1" inputmode="decimal" value="' + esc(bodyweight) + '" data-bio-field="bodyweight" aria-label="Bodyweight"></div>' +
+          bioSeg('weight', weightUnit, ['kg', 'lb']) +
+        '</div>' +
+      '</div>' +
+      '<div class="bio-cell">' +
+        '<span class="bio-label">Height</span>' +
+        '<div class="bio-control">' +
+          heightInputs +
+          bioSeg('height', heightUnit, ['cm', 'ft']) +
+        '</div>' +
+      '</div>' +
+      '<div class="bio-cell">' +
+        '<label class="bio-label" for="' + id + '-age">Age</label>' +
+        '<div class="bio-control">' +
+          '<div class="bio-value"><input class="input num" id="' + id + '-age" type="number" min="14" max="90" step="1" inputmode="numeric" value="' + esc(age) + '" data-bio-field="age" aria-label="Age"></div>' +
+          '<span class="bio-suffix">yrs</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="bio-cell">' +
+        '<span class="bio-label">Sex</span>' +
+        '<div class="units-seg bio-sex" role="group" aria-label="Sex for BMR baseline">' +
+          '<button type="button" data-action="bio-sex" data-bio-sex="male" aria-pressed="' + (sex === 'male' ? 'true' : 'false') + '">Male</button>' +
+          '<button type="button" data-action="bio-sex" data-bio-sex="female" aria-pressed="' + (sex === 'female' ? 'true' : 'false') + '">Female</button>' +
+        '</div>' +
+      '</div>' +
     '</div>';
   }
 
@@ -389,6 +470,7 @@
   UI.miniVolumeMarkup = miniVolumeMarkup;
   UI.volumeScale = volumeScale;
   UI.nutritionOutputHTML = nutritionOutputHTML;
+  UI.biometricsHTML = biometricsHTML;
   UI.estimateMinutes = estimateMinutes;
   UI.daySets = daySets;
   UI.defaultPrescription = defaultPrescription;

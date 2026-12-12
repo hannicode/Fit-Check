@@ -95,18 +95,19 @@
   }
 
   function stepFocus() {
-    var units = S.get().settings.units;
-    var profileLike = { goal: wizardState.draft.goal, bodyweightKg: wizardState.draft.bodyweightKg };
-    var goals = D.GOALS.map(function (goal) {
+    var draft = wizardState.draft;
+    var goal = D.goalById(draft.goal);
+    var goals = D.GOALS.map(function (item) {
       return choiceCard({
-        key: 'goal', value: goal.id, selected: wizardState.draft.goal === goal.id,
-        title: goal.name, desc: goal.desc
+        key: 'goal', value: item.id, selected: draft.goal === item.id,
+        title: item.name, desc: item.desc
       });
     }).join('');
     var priorities = D.PRIORITIES.map(function (item) {
-      var selected = wizardState.draft.priority === item.id;
+      var selected = draft.priority === item.id;
       return '<button class="priority-chip' + (selected ? ' is-selected' : '') + '" type="button" data-action="wiz-set" data-key="priority" data-value="' + esc(item.id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' + esc(item.name) + '</button>';
     }).join('');
+    var activity = S.activityFactor(draft.days);
 
     return '<span class="eyebrow">Step 03 / Focus</span>' +
       '<h3 class="wizard-title" tabindex="-1">What should the block bias toward?</h3>' +
@@ -120,15 +121,14 @@
         '<div class="priority-grid">' + priorities + '</div>' +
       '</div>' +
       '<div class="wizard-section">' +
-        '<div class="wizard-label"><span>Daily intake helper</span><span>Starting estimate</span></div>' +
+        '<div class="wizard-label"><span>Daily intake helper</span><span>Mifflin-St Jeor</span></div>' +
         '<div class="nutrition-helper">' +
           '<div class="nh-head"><span class="nh-title">Protein & calorie target</span><span class="tag">Optional</span></div>' +
-          '<div class="field">' +
-            '<label for="wiz-bodyweight">Bodyweight (' + (units === 'lb' ? 'lbs' : 'kg') + ')</label>' +
-            '<input class="input num" id="wiz-bodyweight" type="number" min="1" step="0.1" inputmode="decimal" value="' + esc(S.toDisplayWeight(wizardState.draft.bodyweightKg)) + '" data-wizard-input="bodyweight">' +
-          '</div>' +
-          '<div data-nutrition-container="wizard">' + UI.nutritionOutputHTML(profileLike, 'wizard') + '</div>' +
-          '<p class="help" style="margin-top:9px">Protein uses the selected goal: ' + D.goalById(wizardState.draft.goal).protein.toFixed(1) + ' g/kg. Calories are a rough maintenance or surplus/deficit starting point — adjust to real-world changes. Not medical advice.</p>' +
+          '<div data-bio-container="wizard">' + UI.biometricsHTML(draft, {
+            source: 'wizard', weightUnit: draft.weightUnit, heightUnit: draft.heightUnit
+          }) + '</div>' +
+          '<div data-nutrition-container="wizard">' + UI.nutritionOutputHTML(draft, 'wizard') + '</div>' +
+          '<p class="help" style="margin-top:9px">BMR uses the Mifflin-St Jeor equation, multiplied by ' + activity.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + '× for ' + draft.days + ' training days, then the goal adjustment (' + (goal.surplus > 0 ? '+' : '') + goal.surplus + ' kcal). Protein target ' + goal.proteinLb + ' g/lb. Adjust to real-world changes. Not medical advice.</p>' +
         '</div>' +
       '</div>';
   }
@@ -233,11 +233,60 @@
     if (!wizardState) return;
     var container = document.querySelector('[data-nutrition-container="wizard"]');
     if (container) {
-      container.innerHTML = UI.nutritionOutputHTML({
-        goal: wizardState.draft.goal,
-        bodyweightKg: wizardState.draft.bodyweightKg
-      }, 'wizard');
+      container.innerHTML = UI.nutritionOutputHTML(wizardState.draft, 'wizard');
     }
+  }
+
+  function refreshWizardBio(focusSelector) {
+    if (!wizardState) return;
+    var container = document.querySelector('[data-bio-container="wizard"]');
+    if (container) {
+      container.innerHTML = UI.biometricsHTML(wizardState.draft, {
+        source: 'wizard',
+        weightUnit: wizardState.draft.weightUnit,
+        heightUnit: wizardState.draft.heightUnit
+      });
+    }
+    updateWizardNutrition();
+    if (focusSelector) {
+      var target = document.querySelector(focusSelector);
+      if (target) target.focus({ preventScroll: true });
+    }
+  }
+
+  function setBioField(field, value) {
+    if (!wizardState) return;
+    var draft = wizardState.draft;
+    if (value === '') return;
+    if (field === 'bodyweight') {
+      var kg = S.toKg(value, draft.weightUnit);
+      draft.bodyweightKg = S.clamp(kg || 75, 25, 350);
+    } else if (field === 'heightCm') {
+      draft.heightCm = S.clamp(Math.round(S.num(value, draft.heightCm || 175)), 120, 250);
+    } else if (field === 'heightFt' || field === 'heightIn') {
+      var total = Math.round(draft.heightCm / 2.54);
+      var feet = Math.floor(total / 12);
+      var inches = total - feet * 12;
+      if (field === 'heightFt') feet = S.clamp(S.num(value, feet), 3, 8);
+      else inches = S.clamp(S.num(value, inches), 0, 11.99);
+      draft.heightCm = S.clamp(Math.round((feet * 12 + inches) * 2.54), 120, 250);
+    } else if (field === 'age') {
+      draft.age = S.clamp(Math.round(S.num(value, draft.age || 25)), 14, 90);
+    }
+    updateWizardNutrition();
+  }
+
+  function setBioUnit(kind, unit) {
+    if (!wizardState) return;
+    if (kind === 'weight') wizardState.draft.weightUnit = unit === 'lb' ? 'lb' : 'kg';
+    else wizardState.draft.heightUnit = unit === 'ft' ? 'ft' : 'cm';
+    refreshWizardBio('[data-action="bio-unit"][data-bio-kind="' + kind + '"][data-bio-unit="' + unit + '"]');
+  }
+
+  function setBioSex(sex) {
+    if (!wizardState) return;
+    wizardState.draft.sex = sex === 'female' ? 'female' : 'male';
+    refreshWizardBio('[data-action="bio-sex"][data-bio-sex="' + wizardState.draft.sex + '"]');
   }
 
   function openWizard() {
@@ -253,6 +302,11 @@
         goal: state.profile.goal,
         priority: state.profile.priority,
         bodyweightKg: state.profile.bodyweightKg,
+        heightCm: state.profile.heightCm,
+        age: state.profile.age,
+        sex: state.profile.sex,
+        weightUnit: state.settings.units,
+        heightUnit: 'cm',
         programName: '',
         theme: state.settings.theme
       }
@@ -312,11 +366,6 @@
   function setText(field, value) {
     if (!wizardState) return;
     if (field === 'programName') wizardState.draft.programName = String(value).slice(0, 60);
-    if (field === 'bodyweight') {
-      var kg = S.toKg(value, S.get().settings.units);
-      wizardState.draft.bodyweightKg = S.clamp(kg || 75, 25, 350);
-      updateWizardNutrition();
-    }
   }
 
   function generate() {
@@ -338,10 +387,14 @@
     state.profile.goal = draft.goal;
     state.profile.priority = draft.priority;
     state.profile.bodyweightKg = draft.bodyweightKg;
+    state.profile.heightCm = draft.heightCm;
+    state.profile.age = draft.age;
+    state.profile.sex = draft.sex;
     state.program = program;
     state.onboarded = true;
     state.activeSession = null;
     state.settings.theme = draft.theme;
+    state.settings.units = draft.weightUnit === 'lb' ? 'lb' : 'kg';
     S.applyTheme(draft.theme);
     S.save();
     if (FC.session) FC.session.stopTimer(true);
@@ -360,6 +413,9 @@
   UI.wizardTheme = chooseTheme;
   UI.wizardText = setText;
   UI.wizardGenerate = generate;
+  UI.wizardBioField = setBioField;
+  UI.wizardBioUnit = setBioUnit;
+  UI.wizardBioSex = setBioSex;
   UI.updateWizardNutrition = updateWizardNutrition;
   UI.isWizardOpen = function () { return !!wizardState; };
 })();

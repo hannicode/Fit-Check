@@ -6,7 +6,7 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 
 ## Features
 
-- **Guided setup** — experience level, 2–6 training days, equipment access, goal, optional priority muscle, daily protein/calorie estimate and theme selection.
+- **Guided setup** — experience level, 2–6 training days, equipment access, goal, optional priority muscle, and a Mifflin-St Jeor protein/calorie helper using bodyweight, height, age, sex and training frequency. Theme selection is saved with the program.
 - **Split recommendations** — Full Body, Upper/Lower, PPL and hybrid splits, chosen from your schedule and experience with a short explanation.
 - **Editable program** — sets, rep ranges, target RIR, rest timers, exercise swaps, additions and removals, plus day renaming.
 - **Weekly volume audit** — primary sets count as 1, secondary stimulus as 0.5. Each muscle is plotted against its Low / Target / High hypertrophy range.

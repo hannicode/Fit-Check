@@ -10,6 +10,7 @@
   var esc = UI.esc;
   var icon = UI.icon;
   var fmtRest = UI.fmtRest;
+  var settingsHeightUnit = 'cm';
 
   function findDay(dayId) {
     var program = S.get().program;
@@ -33,6 +34,77 @@
       '<span class="swatches" aria-hidden="true">' + theme.swatches.map(function (c) { return '<span style="background:' + esc(c) + '"></span>'; }).join('') + '</span>' +
       '<span><span class="tc-name">' + esc(theme.name) + '</span><span class="tc-note">' + esc(theme.note) + '</span></span>' +
     '</button>';
+  }
+
+  function syncSettingsNutrition() {
+    var state = S.get();
+    var output = document.querySelector('[data-nutrition-container="settings"]');
+    if (output) output.innerHTML = UI.nutritionOutputHTML(state.profile, 'settings');
+    var summary = document.querySelector('[data-nutrition-summary="settings"]');
+    if (summary) {
+      var n = S.nutrition(state.profile);
+      summary.textContent = n.protein + ' g protein · ' + n.calories.toLocaleString('en-US') + ' kcal · ' + n.carbs + ' g carbs · ' + n.fat + ' g fat.';
+    }
+    document.querySelectorAll('[data-action="set-units"]').forEach(function (btn) {
+      var active = btn.getAttribute('data-units') === state.settings.units;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function refreshSettingsBio(focusSelector) {
+    var state = S.get();
+    var container = document.querySelector('[data-bio-container="settings"]');
+    if (container) {
+      container.innerHTML = UI.biometricsHTML(state.profile, {
+        source: 'settings',
+        weightUnit: state.settings.units,
+        heightUnit: settingsHeightUnit,
+        layout: 'stack'
+      });
+    }
+    syncSettingsNutrition();
+    if (focusSelector) {
+      var target = document.querySelector(focusSelector);
+      if (target) target.focus({ preventScroll: true });
+    }
+  }
+
+  function settingsBioField(field, value) {
+    if (value === '') return;
+    var state = S.get();
+    var p = state.profile;
+    if (field === 'bodyweight') {
+      p.bodyweightKg = S.clamp(S.toKg(value, state.settings.units) || 75, 25, 350);
+    } else if (field === 'heightCm') {
+      p.heightCm = S.clamp(Math.round(S.num(value, p.heightCm || 175)), 120, 250);
+    } else if (field === 'heightFt' || field === 'heightIn') {
+      var total = Math.round(p.heightCm / 2.54);
+      var feet = Math.floor(total / 12);
+      var inches = total - feet * 12;
+      if (field === 'heightFt') feet = S.clamp(S.num(value, feet), 3, 8);
+      else inches = S.clamp(S.num(value, inches), 0, 11.99);
+      p.heightCm = S.clamp(Math.round((feet * 12 + inches) * 2.54), 120, 250);
+    } else if (field === 'age') {
+      p.age = S.clamp(Math.round(S.num(value, p.age || 25)), 14, 90);
+    }
+    S.save();
+    syncSettingsNutrition();
+  }
+
+  function settingsBioUnit(kind, unit) {
+    if (kind === 'weight') {
+      S.setUnits(unit === 'lb' ? 'lb' : 'kg');
+      UI.syncChrome(FC.app && FC.app.currentView ? FC.app.currentView() : '');
+    } else {
+      settingsHeightUnit = unit === 'ft' ? 'ft' : 'cm';
+    }
+    refreshSettingsBio('[data-action="bio-unit"][data-bio-kind="' + kind + '"][data-bio-unit="' + unit + '"]');
+  }
+
+  function settingsBioSex(sex) {
+    S.get().profile.sex = sex === 'female' ? 'female' : 'male';
+    S.save();
+    refreshSettingsBio('[data-action="bio-sex"][data-bio-sex="' + S.get().profile.sex + '"]');
   }
 
   function openSettings() {
@@ -75,11 +147,8 @@
         '</section>' +
         '<section class="settings-block">' +
           '<h4>Nutrition helper</h4>' +
-          '<p class="help">A starting estimate, not a prescription. Goal: ' + esc(provider.name) + ' · ' + provider.protein.toFixed(1) + ' g protein/kg.</p>' +
-          '<div class="field">' +
-            '<label for="settings-bodyweight">Bodyweight (' + (units === 'lb' ? 'lbs' : 'kg') + ')</label>' +
-            '<input class="input num" id="settings-bodyweight" type="number" inputmode="decimal" min="1" step="0.1" value="' + esc(S.toDisplayWeight(profile.bodyweightKg, units)) + '" data-setting="bodyweight">' +
-          '</div>' +
+          '<p class="help">Mifflin-St Jeor estimate. Goal: ' + esc(provider.name) + ' · ' + provider.proteinLb + ' g protein/lb · ' + (provider.surplus > 0 ? '+' : '') + provider.surplus + ' kcal.</p>' +
+          '<div data-bio-container="settings">' + UI.biometricsHTML(profile, { source: 'settings', weightUnit: units, heightUnit: settingsHeightUnit, layout: 'stack' }) + '</div>' +
           '<div data-nutrition-container="settings">' + UI.nutritionOutputHTML(profile, 'settings') + '</div>' +
           '<p class="help" style="margin-top:9px" data-nutrition-summary="settings">' + nutrition.protein + ' g protein · ' + nutrition.calories.toLocaleString('en-US') + ' kcal · ' + nutrition.carbs + ' g carbs · ' + nutrition.fat + ' g fat.</p>' +
         '</section>' +
@@ -398,6 +467,9 @@
   }
 
   UI.openSettings = openSettings;
+  UI.settingsBioField = settingsBioField;
+  UI.settingsBioUnit = settingsBioUnit;
+  UI.settingsBioSex = settingsBioSex;
   UI.openExerciseEdit = openExerciseEdit;
   UI.openPicker = openPicker;
   UI.openSwapExercise = function (dayId, exId) { openPicker('swap', dayId, exId); };

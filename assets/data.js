@@ -151,10 +151,10 @@
   ];
 
   var GOALS = [
-    { id: 'muscle', name: 'Build Muscle', desc: 'Hypertrophy bias: 6–12 reps, 2 RIR, steady weekly volume.', long: 'The default hypertrophy bias. Compound lifts sit at 6–12 reps, isolations at 10–20, and progression is driven by adding reps before load.', rest: 0, reps: 0, rir: 2, calories: 33, protein: 1.8 },
-    { id: 'lose', name: 'Lose Weight', desc: 'Higher-rep work, shorter rests, keep the muscle you have.', long: 'A higher-rep, shorter-rest bias that keeps sessions dense while preserving muscle in a calorie deficit. Protein is pushed higher.', rest: -35, reps: 2, rir: 2, calories: 27, protein: 2.1 },
-    { id: 'gain', name: 'Gain Weight', desc: 'Compound-led overload with room for a recovery surplus.', long: 'A compound-led hypertrophy plan with moderate accessories. The calorie target includes a conservative surplus.', rest: 0, reps: 0, rir: 2, calories: 37, protein: 1.8 },
-    { id: 'strength', name: 'Strength', desc: 'Heavier triples to sixes, longer rests, strict progression.', long: 'Compound lifts move into the 3–6 rep zone with longer rests and 1 RIR. Accessories keep joint and muscle volume in check.', rest: 60, reps: 0, rir: 1, calories: 34, protein: 1.8 }
+    { id: 'muscle', name: 'Build Muscle', desc: 'Hypertrophy bias: 6–12 reps, 2 RIR, steady weekly volume.', long: 'The default hypertrophy bias. Compound lifts sit at 6–12 reps, isolations at 10–20, and progression is driven by adding reps before load.', rest: 0, reps: 0, rir: 2, calories: 33, protein: 1.8, surplus: 250, proteinLb: 1.0 },
+    { id: 'lose', name: 'Lose Weight', desc: 'Higher-rep work, shorter rests, keep the muscle you have.', long: 'A higher-rep, shorter-rest bias that keeps sessions dense while preserving muscle in a calorie deficit. Protein is pushed higher.', rest: -35, reps: 2, rir: 2, calories: 27, protein: 2.1, surplus: -450, proteinLb: 1.0 },
+    { id: 'gain', name: 'Gain Weight', desc: 'Compound-led overload with room for a recovery surplus.', long: 'A compound-led hypertrophy plan with moderate accessories. The calorie target includes a conservative surplus.', rest: 0, reps: 0, rir: 2, calories: 37, protein: 1.8, surplus: 450, proteinLb: 0.85 },
+    { id: 'strength', name: 'Strength', desc: 'Heavier triples to sixes, longer rests, strict progression.', long: 'Compound lifts move into the 3–6 rep zone with longer rests and 1 RIR. Accessories keep joint and muscle volume in check.', rest: 60, reps: 0, rir: 1, calories: 34, protein: 1.8, surplus: 100, proteinLb: 0.9 }
   ];
 
   var PRIORITIES = [

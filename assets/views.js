@@ -254,7 +254,7 @@
               '<div class="nutrition-cell"><div class="stat-label">Fat</div><div class="num">' + nutrition.fat + ' g</div></div>',
               '<div class="nutrition-cell"><div class="stat-label">Carbs</div><div class="num">' + nutrition.carbs + ' g</div></div>',
             '</div>',
-            '<p class="help" style="margin-top:11px">Starting estimate at ' + S.formatWeight(state.profile.bodyweightKg) + '. Protein target ' + (nutrition.protein / state.profile.bodyweightKg).toFixed(1) + ' g/kg. Not medical advice.</p>',
+            '<p class="help" style="margin-top:11px">Starting estimate at ' + S.formatWeight(state.profile.bodyweightKg) + ' · Mifflin-St Jeor · protein ' + nutrition.proteinLb.toFixed(2) + ' g/lb · activity ' + nutrition.activity.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + '×. Not medical advice.</p>',
           '</section>',
 
           '<section class="card card-pad">',
