@@ -1,4 +1,4 @@
-/* FitCheck — workout session, double progression logging and rest timer. */
+/* FitCheck — workout session, carryover logbook and PR detection. */
 (function () {
   'use strict';
 
@@ -9,16 +9,7 @@
 
   var esc = UI.esc;
   var icon = UI.icon;
-  var fmtRest = UI.fmtRest;
 
-  var timer = {
-    running: false,
-    paused: false,
-    endAt: 0,
-    remainingMs: 0,
-    total: 0,
-    interval: null
-  };
   var elapsedInterval = null;
 
   /* ------------------------------------------------------------------------
@@ -27,27 +18,15 @@
   function buildSession(day) {
     var entries = day.exercises.map(function (ex) {
       var last = S.lastEntryForExercise(ex.exerciseId);
-      var autoProgressed = false;
-      var baseWeight = 0;
-      if (last && last.sets.length) {
-        baseWeight = S.maxWeight(last.sets);
-        if (S.hitTopRange(last.sets, ex.repMax) && baseWeight > 0) {
-          baseWeight = S.round(baseWeight + S.incrementKg(ex.exerciseId), 2);
-          autoProgressed = true;
-        }
-      }
       var sets = [];
       for (var i = 0; i < ex.sets; i += 1) {
-        var weight = baseWeight;
-        if (!autoProgressed && last && last.sets.length) {
-          var prev = last.sets[i] || last.sets[last.sets.length - 1];
-          weight = prev.weightKg;
-        }
+        var prev = last && last.sets.length ? (last.sets[i] || last.sets[last.sets.length - 1]) : null;
         sets.push({
-          weightKg: weight,
+          weightKg: prev ? prev.weightKg : 0,
           reps: 0,
           rir: ex.rir,
-          done: false
+          done: false,
+          prefilled: !!prev && (prev.weightKg || 0) > 0
         });
       }
       return {
@@ -61,7 +40,6 @@
         repMax: ex.repMax,
         rir: ex.rir,
         rest: ex.rest,
-        autoProgressed: autoProgressed,
         sets: sets
       };
     });
@@ -84,9 +62,7 @@
     if (!day || !day.exercises.length) { UI.toast('That training day has no exercises.', 'bad'); return; }
     var state = S.get();
     state.activeSession = buildSession(day);
-    state.logs = state.logs;
     S.save();
-    stopTimer(true);
     if (FC.app) FC.app.navigate('session');
     UI.toast('Session started · ' + day.name, 'good');
   }
@@ -122,7 +98,6 @@
       onConfirm: function () {
         S.get().activeSession = null;
         S.save();
-        stopTimer(true);
         if (FC.app) FC.app.navigate('dashboard');
         UI.toast('Session discarded.');
       }
@@ -137,54 +112,56 @@
     return v > 0 ? String(v) : '';
   }
 
-  function statusForEntry(entry) {
-    var last = S.lastEntryForExercise(entry.exerciseId);
-    var doneSets = entry.sets.filter(function (s) { return s.done && s.reps > 0; });
-    var target = entry.targetSets || entry.sets.length;
-    var topNow = doneSets.length >= target && doneSets.length > 0 && doneSets.every(function (s) { return s.reps >= entry.repMax; });
-    var suggestion = null;
-    if (topNow) {
-      var best = S.maxWeight(doneSets);
-      suggestion = {
-        kind: 'top',
-        weight: best > 0 ? S.round(best + S.incrementKg(entry.exerciseId), 2) : null,
-        text: best > 0
-          ? 'Top of range across all ' + doneSets.length + ' working sets. Next session: increase to ' + S.formatWeight(best + S.incrementKg(entry.exerciseId)) + '.'
-          : 'Top of range across all working sets. Next session: add load or slow the tempo.'
-      };
-    } else if (last && S.hitTopRange(last.sets, entry.repMax)) {
-      var lastBest = S.maxWeight(last.sets);
-      suggestion = {
-        kind: 'note',
-        weight: lastBest > 0 ? S.round(lastBest + S.incrementKg(entry.exerciseId), 2) : null,
-        text: lastBest > 0
-          ? 'Last session reached the top of the range. Weight auto-loaded at +' + S.formatWeight(S.incrementKg(entry.exerciseId), null, true) + '. Build back to ' + entry.repMax + ' reps.'
-          : 'Last session reached the top of the range. Add reps or use a harder variation.'
-      };
-    } else if (!last) {
-      suggestion = { kind: 'note', weight: null, text: 'First time logging this movement. Choose a load that leaves about ' + entry.rir + ' reps in reserve.' };
-    }
-    return { last: last, topNow: topNow, suggestion: suggestion };
+  function previousMarkup(prev, units) {
+    if (!prev) return '<span class="set-prev">—</span>';
+    var weight = prev.weightKg > 0 ? S.formatWeight(prev.weightKg, units, true) : 'BW';
+    var full = weight + ' × ' + prev.reps + ' @ ' + prev.rir + ' RIR';
+    return '<span class="set-prev" title="' + esc(full) + '">' + esc(weight + ' × ' + prev.reps) +
+      '<span class="set-prev-rir"> @ ' + prev.rir + ' RIR</span></span>';
   }
 
-  function restTimerCardMarkup(defaultRest) {
-    var active = S.get().activeSession;
-    var running = timer.running || timer.paused;
-    var label = timer.running ? 'Counting down' : timer.paused ? 'Paused' : 'Ready';
-    return '<div class="card card-pad timer-card" data-timer-card>' +
-      '<div class="card-kicker">Rest timer</div>' +
-      '<div class="timer-label" data-timer-status>' + label + '</div>' +
-      '<div class="timer-big" data-timer-display>' + timerDisplayText() + '</div>' +
-      '<div class="timer-buttons">' +
-        (running
-          ? '<button class="btn btn-outline btn-sm" type="button" data-action="timer-pause">' + icon(timer.paused ? 'play' : 'pause', 'icon-sm') + (timer.paused ? ' Resume' : ' Pause') + '</button>' +
-            '<button class="btn btn-ghost btn-sm" type="button" data-action="timer-add">+15s</button>' +
-            '<button class="btn btn-ghost btn-sm" type="button" data-action="timer-skip">Skip</button>'
-          : '<button class="btn btn-outline btn-sm" type="button" data-action="start-rest" data-rest="' + (defaultRest || 90) + '">' + icon('timer', 'icon-sm') + ' Start ' + fmtRest(defaultRest || 90) + '</button>' +
-            '<button class="btn btn-ghost btn-sm" type="button" data-action="timer-add" disabled>+15s</button>') +
-      '</div>' +
-      (active ? '<p class="help" style="margin-top:10px">Rest is prescribed per exercise. Marking a set complete starts it automatically.</p>' : '') +
-    '</div>';
+  function bestHistory() {
+    var map = {};
+    S.get().workoutHistory.forEach(function (log) {
+      (log.entries || []).forEach(function (entry) {
+        var current = map[entry.exerciseId] || { e1rm: 0, weight: 0, reps: 0 };
+        var e1rm = S.bestE1rm(entry.sets);
+        var weight = S.maxWeight(entry.sets);
+        var reps = entry.sets.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
+        map[entry.exerciseId] = {
+          e1rm: Math.max(current.e1rm, e1rm),
+          weight: Math.max(current.weight, weight),
+          reps: Math.max(current.reps, reps)
+        };
+      });
+    });
+    return map;
+  }
+
+  function setBeatsRecord(set, prior) {
+    if (!prior || !set.done || set.reps <= 0) return false;
+    var e1rm = S.estimated1RM(set.weightKg, set.reps);
+    if (set.weightKg > prior.weight + 0.001) return true;
+    if (e1rm > prior.e1rm + 0.05) return true;
+    if (set.weightKg <= 0 && prior.reps > 0 && set.reps > prior.reps) return true;
+    return false;
+  }
+
+  function statusForEntry(entry) {
+    var last = S.lastEntryForExercise(entry.exerciseId);
+    var lastTop = !!(last && last.sets.length >= entry.targetSets && S.hitTopRange(last.sets, entry.repMax, entry.rir));
+    var lastBest = last ? S.maxWeight(last.sets) : 0;
+    var suggested = lastTop && lastBest > 0 ? S.round(lastBest + S.incrementKg(entry.exerciseId), 2) : null;
+    var suggestion = null;
+
+    if (!last) {
+      suggestion = {
+        kind: 'note',
+        text: 'First time logging this movement. Choose a load that leaves about ' + entry.rir + ' reps in reserve.'
+      };
+    }
+
+    return { last: last, lastTop: lastTop, suggested: suggested, suggestion: suggestion };
   }
 
   function render() {
@@ -192,7 +169,6 @@
     var active = state.activeSession;
     if (!active) return '';
     var units = state.settings.units;
-    var day = findDay(active.dayId);
     var totalSets = active.entries.reduce(function (sum, e) { return sum + e.sets.length; }, 0);
     var doneSets = active.entries.reduce(function (sum, e) { return sum + e.sets.filter(function (s) { return s.done; }).length; }, 0);
     var doneEntries = active.entries.reduce(function (sum, e) {
@@ -204,20 +180,23 @@
     var percent = totalSets ? Math.round(doneSets / totalSets * 100) : 0;
     var started = new Date(active.startedAt);
     var elapsed = Math.max(0, (Date.now() - started.getTime()) / 1000);
-    var defaultRest = 90;
-    var unfinished = active.entries.filter(function (e) { return e.sets.some(function (s) { return !s.done; }); })[0];
-    if (unfinished && unfinished.rest) defaultRest = unfinished.rest;
+    var bestMap = bestHistory();
+    var livePrCount = 0;
 
     var blocks = active.entries.map(function (entry, entryIndex) {
       var status = statusForEntry(entry);
       var last = status.last;
+      var prior = bestMap[entry.exerciseId] || null;
+
       var rows = entry.sets.map(function (set, setIndex) {
         var prev = last && last.sets[setIndex] ? last.sets[setIndex] : (last && last.sets[last.sets.length - 1]);
+        var isPr = setBeatsRecord(set, prior);
+        if (isPr) livePrCount += 1;
         var top = set.done && set.reps >= entry.repMax;
-        return '<tr class="set-row' + (set.done ? ' is-done' : '') + (top ? ' is-top' : '') + '">' +
-          '<td><span class="set-num">' + String(setIndex + 1).padStart(2, '0') + '</span></td>' +
-          '<td><span class="set-prev">' + (prev ? esc(S.formatWeight(prev.weightKg, units, false) + ' × ' + prev.reps) : '—') + '</span></td>' +
-          '<td><input class="set-input" type="number" inputmode="decimal" min="0" step="0.5" placeholder="BW" value="' + esc(displayWeightValue(set.weightKg)) + '" data-session-field="weight" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' weight in ' + (units === 'lb' ? 'pounds' : 'kilograms')) + '"></td>' +
+        return '<tr class="set-row' + (set.done ? ' is-done' : '') + (top ? ' is-top' : '') + (isPr ? ' is-pr' : '') + '">' +
+          '<td><span class="set-num">' + String(setIndex + 1).padStart(2, '0') + '</span>' + (isPr ? '<span class="pr-badge">🏆 PR</span>' : '') + '</td>' +
+          '<td>' + previousMarkup(prev, units) + '</td>' +
+          '<td><input class="set-input' + (set.prefilled ? ' is-prefilled' : '') + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="BW" value="' + esc(displayWeightValue(set.weightKg)) + '" data-session-field="weight" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' weight in ' + (units === 'lb' ? 'pounds' : 'kilograms')) + '"></td>' +
           '<td><input class="set-input" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="' + entry.repMin + '–' + entry.repMax + '" value="' + (set.reps > 0 ? set.reps : '') + '" data-session-field="reps" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' reps') + '"></td>' +
           '<td><select class="set-rir" data-session-field="rir" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' RIR') + '">' +
             [0, 1, 2, 3, 4, 5].map(function (r) { return '<option value="' + r + '"' + (set.rir === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') +
@@ -230,13 +209,11 @@
         '<div class="ex-block-head">' +
           '<div class="ex-block-title">' +
             '<h3>' + esc(entry.name) + '</h3>' +
-            '<div class="ex-block-presc"><span>' + entry.targetSets + ' × ' + entry.repMin + '–' + entry.repMax + '</span><span>RIR ' + entry.rir + '</span><span>rest ' + fmtRest(entry.rest) + '</span><span class="tag" style="padding:0 5px;font-size:.5625rem">' + esc(D.muscleName(entry.muscle)) + '</span></div>' +
-          '</div>' +
-          '<div class="ex-block-tools">' +
-            (entry.rest > 0 ? '<button class="icon-btn square subtle" type="button" data-action="start-rest" data-rest="' + entry.rest + '" aria-label="Start ' + fmtRest(entry.rest) + ' rest timer">' + icon('timer', 'icon-sm') + '</button>' : '') +
+            '<div class="ex-block-presc"><span>' + entry.targetSets + ' × ' + entry.repMin + '–' + entry.repMax + '</span><span>RIR ' + entry.rir + '</span><span>rest ' + UI.fmtRest(entry.rest) + '</span><span class="tag" style="padding:0 5px;font-size:.5625rem">' + esc(D.muscleName(entry.muscle)) + '</span></div>' +
+            (status.lastTop ? '<div class="progression-cue" title="' + esc(status.suggested ? 'Next load around ' + S.formatWeight(status.suggested) : 'Progress the load next session') + '">' + icon('trend', 'icon-sm') + ' ↑ Increase weight next</div>' : '') +
           '</div>' +
         '</div>' +
-        (status.suggestion ? '<div class="suggest ' + (status.suggestion.kind === 'top' ? 'top' : 'note') + '">' + icon(status.suggestion.kind === 'top' ? 'trend' : 'dots') + '<span>' + esc(status.suggestion.text) + '</span></div>' : '') +
+        (status.suggestion ? '<div class="suggest note">' + icon('dots') + '<span>' + esc(status.suggestion.text) + '</span></div>' : '') +
         '<table class="set-table">' +
           '<thead><tr><th>Set</th><th>Previous</th><th>' + (units === 'lb' ? 'Lbs' : 'Kg') + '</th><th>Reps</th><th>RIR</th><th>Done</th></tr></thead>' +
           '<tbody>' + rows + '</tbody>' +
@@ -262,16 +239,30 @@
             '<span class="pill">' + icon('timer', 'icon-sm') + ' <span data-session-elapsed>' + UI.fmtClock(elapsed) + '</span></span>' +
             '<span class="pill">' + doneSets + ' / ' + totalSets + ' sets</span>' +
             '<span class="pill">' + (doneEntries) + ' / ' + active.entries.length + ' movements started</span>' +
+            (livePrCount ? '<span class="pill pr-pill">🏆 ' + livePrCount + ' PR' + (livePrCount > 1 ? 's' : '') + '</span>' : '') +
           '</div>' +
         '</div>' +
         '<div class="session-actions">' +
-          '<button class="btn btn-primary" type="button" data-action="finish-session">' + icon('check', 'icon-sm') + ' Finish workout</button>' +
+          '<button class="btn btn-primary" type="button" data-action="finish-session">' + icon('check', 'icon-sm') + ' Complete &amp; Save Session</button>' +
           '<button class="btn btn-ghost" type="button" data-action="discard-session">Discard</button>' +
         '</div>' +
       '</div>' +
 
       '<div class="session-grid">' +
-        '<div class="session-list">' + blocks + '</div>' +
+        '<div class="session-list">' +
+          blocks +
+          '<div class="session-complete-bar">' +
+            '<div class="complete-copy">' +
+              '<div class="card-kicker">Session control</div>' +
+              '<div class="complete-title">' + doneSets + ' / ' + totalSets + ' sets · ' + esc(S.formatVolume(volume)) + ' logged</div>' +
+              '<p class="help">Save to update PREVIOUS values, add PRs to the logbook and carry your weights into the next session.</p>' +
+            '</div>' +
+            '<div class="complete-actions">' +
+              '<button class="btn btn-primary" type="button" data-action="finish-session">' + icon('check', 'icon-sm') + ' Complete &amp; Save Session</button>' +
+              '<button class="btn btn-ghost" type="button" data-action="discard-session">Discard</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
         '<aside class="session-panel">' +
           '<section class="card card-pad">' +
             '<div class="card-kicker">Session progress</div>' +
@@ -284,12 +275,7 @@
               '<div class="session-kpi"><div class="stat-label">Volume</div><div class="num" data-live-volume>' + esc(S.formatVolume(volume)) + '</div></div>' +
               '<div class="session-kpi"><div class="stat-label">Elapsed</div><div class="num" data-session-elapsed>' + esc(UI.fmtClock(elapsed)) + '</div></div>' +
             '</div>' +
-            '<div style="display:flex;gap:8px;margin-top:12px">' +
-              '<button class="btn btn-primary btn-sm" type="button" data-action="finish-session" style="flex:1">Finish</button>' +
-              '<button class="btn btn-ghost btn-sm" type="button" data-action="discard-session">Discard</button>' +
-            '</div>' +
           '</section>' +
-          restTimerCardMarkup(defaultRest) +
           '<section class="card card-pad session-ex-nav-card">' +
             '<div class="card-kicker">Exercise order</div>' +
             '<div class="session-ex-nav">' + navLinks + '</div>' +
@@ -321,6 +307,9 @@
     var set = entry.sets[setIndex];
     if (field === 'weight') {
       set.weightKg = Math.max(0, S.toKg(value, S.get().settings.units));
+      set.prefilled = false;
+      var input = document.querySelector('[data-session-field="weight"][data-entry="' + entryIndex + '"][data-set="' + setIndex + '"]');
+      if (input) input.classList.remove('is-prefilled');
     } else if (field === 'reps') {
       set.reps = S.clamp(Math.round(S.num(value, 0)), 0, 100);
     } else if (field === 'rir') {
@@ -356,12 +345,12 @@
       return;
     }
     set.done = !set.done;
+    if (set.done) set.prefilled = false;
     S.save();
     if (FC.app) FC.app.refresh();
     if (set.done) {
       var btn = document.querySelector('[data-action="toggle-set"][data-entry="' + entryIndex + '"][data-set="' + setIndex + '"]');
       if (btn) btn.focus({ preventScroll: true });
-      if (entry.rest > 0) startRest(entry.rest);
     }
   }
 
@@ -374,7 +363,8 @@
       weightKg: target ? target.weightKg : 0,
       reps: 0,
       rir: entry.rir,
-      done: false
+      done: false,
+      prefilled: !!(target && target.weightKg > 0)
     });
     S.save();
     if (FC.app) FC.app.refresh();
@@ -383,194 +373,75 @@
   }
 
   /* ------------------------------------------------------------------------
-     Rest timer
-     ------------------------------------------------------------------------ */
-  function timerDisplayText(ms) {
-    var value = ms == null ? (timer.running ? Math.max(0, timer.endAt - Date.now()) : timer.remainingMs) : ms;
-    return UI.fmtClock(Math.ceil(Math.max(0, value) / 1000));
-  }
-
-  function updateTimerDisplays() {
-    var text = timerDisplayText();
-    document.querySelectorAll('[data-timer-display]').forEach(function (el) { el.textContent = text; });
-  }
-
-  function renderDock() {
-    var dock = document.getElementById('timer-dock');
-    if (!dock) return;
-    var visible = timer.running || timer.paused;
-    dock.hidden = !visible;
-    if (!visible) { dock.innerHTML = ''; return; }
-    dock.innerHTML = '<div class="dock-inner">' +
-      '<span class="dock-pulse" aria-hidden="true"></span>' +
-      '<span class="dock-label">Rest</span>' +
-      '<span class="dock-time" data-timer-display>' + timerDisplayText() + '</span>' +
-      '<div class="dock-btns">' +
-        '<button class="icon-btn" type="button" data-action="timer-pause" aria-label="' + (timer.paused ? 'Resume rest timer' : 'Pause rest timer') + '">' + icon(timer.paused ? 'play' : 'pause', 'icon-sm') + '</button>' +
-        '<button class="icon-btn" type="button" data-action="timer-add" aria-label="Add 15 seconds">+15</button>' +
-        '<button class="icon-btn" type="button" data-action="timer-skip" aria-label="Skip rest timer">' + icon('x', 'icon-sm') + '</button>' +
-      '</div>' +
-    '</div>';
-    refreshTimerCard();
-  }
-
-  function refreshTimerCard() {
-    var card = document.querySelector('[data-timer-card]');
-    if (!card) return;
-    var active = S.get().activeSession;
-    if (!active) return;
-    var unfinished = active.entries.filter(function (e) { return e.sets.some(function (s) { return !s.done; }); })[0];
-    var defaultRest = unfinished && unfinished.rest ? unfinished.rest : 90;
-    card.outerHTML = restTimerCardMarkup(defaultRest);
-    updateTimerDisplays();
-  }
-
-  function tickTimer() {
-    if (!timer.running) return;
-    var remaining = timer.endAt - Date.now();
-    if (remaining <= 0) {
-      finishRest();
-      return;
-    }
-    updateTimerDisplays();
-  }
-
-  function startRest(seconds) {
-    var active = S.get().activeSession;
-    if (!active) return;
-    var secs = Math.max(5, Math.min(1200, Math.round(seconds || 90)));
-    timer.total = secs;
-    timer.remainingMs = secs * 1000;
-    timer.endAt = Date.now() + secs * 1000;
-    timer.running = true;
-    timer.paused = false;
-    if (timer.interval) clearInterval(timer.interval);
-    timer.interval = setInterval(tickTimer, 250);
-    renderDock();
-    updateTimerDisplays();
-    UI.toast('Rest started · ' + fmtRest(secs));
-  }
-
-  function pauseResume() {
-    if (!timer.running && !timer.paused) return;
-    if (timer.running) {
-      timer.remainingMs = Math.max(0, timer.endAt - Date.now());
-      timer.running = false;
-      timer.paused = true;
-      if (timer.interval) { clearInterval(timer.interval); timer.interval = null; }
-    } else {
-      timer.endAt = Date.now() + timer.remainingMs;
-      timer.running = true;
-      timer.paused = false;
-      if (timer.interval) clearInterval(timer.interval);
-      timer.interval = setInterval(tickTimer, 250);
-    }
-    renderDock();
-    updateTimerDisplays();
-  }
-
-  function addTime() {
-    if (!timer.running && !timer.paused) {
-      startRest(90);
-      return;
-    }
-    if (timer.running) timer.endAt += 15000;
-    else timer.remainingMs += 15000;
-    renderDock();
-    updateTimerDisplays();
-  }
-
-  function finishRest() {
-    if (timer.interval) { clearInterval(timer.interval); timer.interval = null; }
-    timer.running = false;
-    timer.paused = false;
-    timer.remainingMs = 0;
-    renderDock();
-    updateTimerDisplays();
-    refreshTimerCard();
-    beep();
-    UI.toast('Rest complete — next set ready.', 'good');
-  }
-
-  function stopTimer(silent) {
-    if (timer.interval) { clearInterval(timer.interval); timer.interval = null; }
-    timer.running = false;
-    timer.paused = false;
-    timer.remainingMs = 0;
-    timer.total = 0;
-    renderDock();
-    updateTimerDisplays();
-    if (!silent) refreshTimerCard();
-  }
-
-  function beep() {
-    try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      var ctx = new Ctx();
-      var osc = ctx.createOscillator();
-      var gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(660, ctx.currentTime);
-      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.16);
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.45);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.5);
-      setTimeout(function () { try { ctx.close(); } catch (err) { /* noop */ } }, 700);
-    } catch (err) { /* audio is optional */ }
-  }
-
-  /* ------------------------------------------------------------------------
      Finish session
      ------------------------------------------------------------------------ */
-  function priorBests() {
+  function groupPrs(prs) {
+    var order = [];
     var map = {};
-    S.get().logs.forEach(function (log) {
-      (log.entries || []).forEach(function (entry) {
-        var current = map[entry.exerciseId] || { e1rm: 0, weight: 0, reps: 0 };
-        var e1rm = S.bestE1rm(entry.sets);
-        var weight = S.maxWeight(entry.sets);
-        var reps = entry.sets.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
-        map[entry.exerciseId] = {
-          e1rm: Math.max(current.e1rm, e1rm),
-          weight: Math.max(current.weight, weight),
-          reps: Math.max(current.reps, reps)
-        };
-      });
+    prs.forEach(function (pr) {
+      if (!map[pr.exerciseId]) {
+        map[pr.exerciseId] = { exerciseId: pr.exerciseId, name: pr.name, labels: [] };
+        order.push(pr.exerciseId);
+      }
+      map[pr.exerciseId].labels.push(pr.label);
     });
-    return map;
+    return order.map(function (id) { return map[id]; });
   }
 
   function finalizeSession() {
     var state = S.get();
     var active = state.activeSession;
     if (!active) return;
+    var before = bestHistory();
     var entries = [];
+    var prs = [];
+
     active.entries.forEach(function (entry) {
       var done = entry.sets.filter(function (s) { return s.done && s.reps > 0; });
       if (!done.length) return;
+
+      var prior = before[entry.exerciseId];
+      var entryPrs = [];
+      if (prior) {
+        var e1rm = S.bestE1rm(done);
+        var weight = S.maxWeight(done);
+        var reps = done.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
+        if (e1rm > prior.e1rm + 0.05) {
+          entryPrs.push({ label: 'e1RM ' + S.formatWeight(e1rm), kind: 'e1rm' });
+        }
+        if (weight > prior.weight + 0.05 && weight > 0) {
+          entryPrs.push({ label: 'Top set ' + S.formatWeight(weight), kind: 'weight' });
+        } else if (!entryPrs.length && reps > prior.reps && prior.reps > 0) {
+          entryPrs.push({ label: reps + ' rep set', kind: 'reps' });
+        }
+      }
+      entryPrs.forEach(function (pr) {
+        prs.push({ exerciseId: entry.exerciseId, name: entry.name, label: pr.label, kind: pr.kind });
+      });
+
       entries.push({
         exerciseId: entry.exerciseId,
         name: entry.name,
         muscle: entry.muscle,
         sets: done.map(function (s) {
           return { weightKg: s.weightKg || 0, reps: s.reps, rir: s.rir };
-        })
+        }),
+        prs: entryPrs
       });
     });
+
     if (!entries.length) {
       UI.toast('Log at least one completed set first.', 'bad');
       return;
     }
 
-    var before = priorBests();
     var started = new Date(active.startedAt);
     var now = new Date();
     var durationSec = isFinite(started.getTime()) ? Math.max(1, Math.min(86400, Math.round((now - started) / 1000))) : 0;
+    var totalSets = entries.reduce(function (sum, entry) { return sum + entry.sets.length; }, 0);
+    var totalVolume = entries.reduce(function (sum, entry) {
+      return sum + entry.sets.reduce(function (inner, s) { return inner + s.weightKg * s.reps; }, 0);
+    }, 0);
     var log = {
       id: S.uid('log'),
       date: now.toISOString(),
@@ -579,36 +450,25 @@
       startedAt: active.startedAt,
       finishedAt: now.toISOString(),
       durationSec: durationSec,
+      totalSets: totalSets,
+      totalVolume: totalVolume,
+      prs: prs,
       entries: entries
     };
-
-    var prs = [];
-    entries.forEach(function (entry) {
-      var prev = before[entry.exerciseId];
-      if (!prev) return;
-      var e1rm = S.bestE1rm(entry.sets);
-      var weight = S.maxWeight(entry.sets);
-      var reps = entry.sets.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
-      if (e1rm > prev.e1rm + 0.05) {
-        prs.push({ name: entry.name, label: 'e1RM ' + S.formatWeight(e1rm), icon: 'trend' });
-      } else if (weight > prev.weight + 0.05 && weight > 0) {
-        prs.push({ name: entry.name, label: 'Top set ' + S.formatWeight(weight), icon: 'trend' });
-      } else if (reps > prev.reps && prev.reps > 0) {
-        prs.push({ name: entry.name, label: 'Rep PR · ' + reps + ' reps', icon: 'trend' });
-      }
-    });
 
     var progressions = [];
     active.entries.forEach(function (entry) {
       var done = entry.sets.filter(function (s) { return s.done && s.reps > 0; });
       if (!done.length) return;
       var target = entry.targetSets || done.length;
-      var top = done.length >= target && done.every(function (s) { return s.reps >= entry.repMax; });
+      var top = done.length >= target && done.every(function (s) {
+        return s.reps >= entry.repMax && s.rir >= entry.rir;
+      });
       var best = S.maxWeight(done);
       if (top && best > 0) {
         progressions.push({
           name: entry.name,
-          text: 'Increase to ' + S.formatWeight(best + S.incrementKg(entry.exerciseId)) + ' next session. All ' + done.length + ' working sets reached ' + entry.repMax + ' reps.'
+          text: 'Increase to ' + S.formatWeight(best + S.incrementKg(entry.exerciseId)) + ' next session. All ' + done.length + ' working sets reached ' + entry.repMax + ' reps at RIR ' + entry.rir + '+.'
         });
       } else if (top) {
         progressions.push({
@@ -618,16 +478,15 @@
       } else {
         progressions.push({
           name: entry.name,
-          text: 'Repeat ' + (best > 0 ? S.formatWeight(best) : 'bodyweight') + ' and add reps toward ' + entry.repMax + ' across all sets before increasing load.'
+          text: 'Repeat ' + (best > 0 ? S.formatWeight(best) : 'bodyweight') + ' and add reps toward ' + entry.repMax + ' at RIR ' + entry.rir + '+ before increasing load.'
         });
       }
     });
 
-    state.logs.unshift(log);
+    state.workoutHistory.unshift(log);
     state.activeSession = null;
     S.save();
-    stopTimer(true);
-    if (FC.app) FC.app.navigate('progress');
+    if (FC.app) FC.app.navigate('logbook');
     showSummary(log, prs, progressions, durationSec);
   }
 
@@ -643,7 +502,7 @@
       UI.confirm({
         title: 'Finish a partial session?',
         message: 'Some prescribed sets are not marked complete. Completed sets will still be saved and counted.',
-        confirmLabel: 'Finish session',
+        confirmLabel: 'Save session',
         onConfirm: finalizeSession
       });
       return;
@@ -652,22 +511,24 @@
   }
 
   function showSummary(log, prs, progressions, durationSec) {
-    var body = '<div class="session-summary-hero"><div class="big">' + S.logSets(log) + ' sets</div><div class="muted">logged · ' + esc(S.formatVolume(S.logVolume(log))) + ' total volume</div></div>' +
+    var grouped = groupPrs(prs);
+    var body = '<div class="session-summary-hero"><div class="big">' + log.totalSets + ' sets</div><div class="muted">logged · ' + esc(S.formatVolume(log.totalVolume)) + ' total volume</div></div>' +
       '<div class="summary-stats">' +
-        '<div class="summary-stat"><div class="label">Sets</div><div class="value">' + S.logSets(log) + '</div></div>' +
-        '<div class="summary-stat"><div class="label">Volume</div><div class="value">' + esc(S.formatVolume(S.logVolume(log))) + '</div></div>' +
+        '<div class="summary-stat"><div class="label">Total sets</div><div class="value">' + log.totalSets + '</div></div>' +
+        '<div class="summary-stat"><div class="label">Total volume</div><div class="value">' + esc(S.formatVolume(log.totalVolume)) + '</div></div>' +
         '<div class="summary-stat"><div class="label">Duration</div><div class="value">' + esc(UI.fmtDuration(durationSec)) + '</div></div>' +
       '</div>' +
       '<h4 style="font-size:.8125rem;font-weight:600;margin-bottom:8px">New personal records</h4>' +
-      (prs.length
-        ? '<div class="pr-list">' + prs.map(function (pr) {
-            return '<div class="pr-chip">' + icon('trend', 'icon-sm') + '<span><strong>' + esc(pr.name) + '</strong> · ' + esc(pr.label) + '</span></div>';
+      (grouped.length
+        ? '<div class="pr-list">' + grouped.map(function (group) {
+            return '<div class="pr-chip">' + icon('trend', 'icon-sm') + '<span><strong>' + esc(group.name) + '</strong> · ' + esc(group.labels.join(' · ')) + '</span><span class="pr-badge">🏆 PR</span></div>';
           }).join('') + '</div>'
         : '<p class="help" style="margin-bottom:14px">No all-time PRs this session. The volume and reps still count toward the block.</p>') +
       '<h4 style="font-size:.8125rem;font-weight:600;margin:18px 0 8px">Next-session targets</h4>' +
       '<div class="progression-list">' + progressions.map(function (p) {
         return '<div class="progression-row">' + icon('arrow', 'icon-sm') + '<span><strong>' + esc(p.name) + '</strong> — ' + esc(p.text) + '</span></div>';
-      }).join('') + '</div>';
+      }).join('') + '</div>' +
+      '<p class="help" style="margin-top:14px">Saved to your logbook. PREVIOUS values and pre-filled weights update the next time you open ' + esc(log.dayName) + '.</p>';
 
     UI.openModal({
       title: 'Session complete',
@@ -675,12 +536,12 @@
       size: 'md',
       body: body,
       footer: '<button class="btn btn-outline" type="button" data-summary-close>Close</button>' +
-        '<button class="btn btn-primary" type="button" data-summary-progress>View progress ' + icon('arrow') + '</button>',
+        '<button class="btn btn-primary" type="button" data-summary-logbook>Open logbook ' + icon('arrow') + '</button>',
       onMount: function (modal) {
         modal.querySelector('[data-summary-close]').addEventListener('click', function () { UI.closeModal(); });
-        modal.querySelector('[data-summary-progress]').addEventListener('click', function () {
+        modal.querySelector('[data-summary-logbook]').addEventListener('click', function () {
           UI.closeModal();
-          if (FC.app) FC.app.navigate('progress');
+          if (FC.app) FC.app.navigate('logbook');
         });
       }
     });
@@ -690,7 +551,6 @@
      Mount / unmount
      ------------------------------------------------------------------------ */
   function mounted() {
-    updateTimerDisplays();
     if (elapsedInterval) clearInterval(elapsedInterval);
     elapsedInterval = setInterval(function () {
       var active = S.get().activeSession;
@@ -714,11 +574,6 @@
     addSet: addSet,
     finish: finish,
     discard: discard,
-    startRest: startRest,
-    pauseResume: pauseResume,
-    addTime: addTime,
-    skipRest: finishRest,
-    stopTimer: stopTimer,
     mounted: mounted,
     unmount: unmount,
     updateLiveMetrics: updateLiveMetrics

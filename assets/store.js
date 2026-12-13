@@ -51,7 +51,7 @@
         units: 'kg'
       },
       program: null,
-      logs: [],
+      workoutHistory: [],
       activeSession: null
     };
   }
@@ -110,6 +110,9 @@
       startedAt: raw.startedAt || raw.date || new Date().toISOString(),
       finishedAt: raw.finishedAt || raw.date || new Date().toISOString(),
       durationSec: clamp(Math.round(num(raw.durationSec, 0)), 0, 86400),
+      totalSets: 0,
+      totalVolume: 0,
+      prs: [],
       entries: []
     };
     raw.entries.forEach(function (rawEntry) {
@@ -124,14 +127,44 @@
         sets.push({ weightKg: weightKg, reps: clamp(reps, 1, 100), rir: clamp(Math.round(num(s.rir, 0)), 0, 5) });
       });
       if (!sets.length) return;
+      var entryPrs = [];
+      if (Array.isArray(rawEntry.prs)) {
+        rawEntry.prs.forEach(function (pr) {
+          if (!pr || typeof pr.label !== 'string') return;
+          entryPrs.push({ label: pr.label.slice(0, 80), kind: pr.kind === 'weight' || pr.kind === 'reps' ? pr.kind : 'e1rm' });
+        });
+      }
       log.entries.push({
         exerciseId: lib ? lib.id : (rawEntry.exerciseId || 'custom'),
         name: lib ? lib.name : (typeof rawEntry.name === 'string' ? rawEntry.name.slice(0, 80) : 'Exercise'),
         muscle: lib ? lib.muscle : (D.MUSCLE_MAP[rawEntry.muscle] ? rawEntry.muscle : 'chest'),
-        sets: sets
+        sets: sets,
+        prs: entryPrs
       });
     });
     if (!log.entries.length) return null;
+
+    var derivedVolume = 0;
+    var derivedSets = 0;
+    log.entries.forEach(function (entry) {
+      entry.sets.forEach(function (s) {
+        derivedVolume += s.weightKg * s.reps;
+        derivedSets += 1;
+      });
+    });
+    log.totalSets = clamp(Math.round(num(raw.totalSets, derivedSets)), 0, 10000);
+    log.totalVolume = Math.max(0, round(num(raw.totalVolume, derivedVolume), 2));
+    if (Array.isArray(raw.prs)) {
+      raw.prs.forEach(function (pr) {
+        if (!pr || typeof pr.label !== 'string') return;
+        log.prs.push({
+          exerciseId: typeof pr.exerciseId === 'string' ? pr.exerciseId : 'custom',
+          name: typeof pr.name === 'string' ? pr.name.slice(0, 80) : 'Exercise',
+          label: pr.label.slice(0, 80),
+          kind: pr.kind === 'weight' || pr.kind === 'reps' ? pr.kind : 'e1rm'
+        });
+      });
+    }
     return log;
   }
 
@@ -153,7 +186,8 @@
           weightKg: Math.max(0, round(num(s.weightKg, 0), 2)),
           reps: clamp(Math.round(num(s.reps, 0)), 0, 100),
           rir: clamp(Math.round(num(s.rir, 0)), 0, 5),
-          done: !!s.done
+          done: !!s.done,
+          prefilled: !!s.prefilled
         });
       });
       active.entries.push({
@@ -167,7 +201,7 @@
         repMax: clamp(Math.round(num(rawEntry.repMax, 12)), 1, 100),
         rir: clamp(Math.round(num(rawEntry.rir, 2)), 0, 5),
         rest: clamp(Math.round(num(rawEntry.rest, 90)), 0, 1200),
-        sets: sets.length ? sets : [{ weightKg: 0, reps: 0, rir: 2, done: false }]
+        sets: sets.length ? sets : [{ weightKg: 0, reps: 0, rir: 2, done: false, prefilled: false }]
       });
     });
     return active.entries.length ? active : null;
@@ -197,13 +231,12 @@
     base.onboarded = !!(raw.onboarded && base.program);
     base.createdAt = raw.createdAt || base.createdAt;
 
-    if (Array.isArray(raw.logs)) {
-      raw.logs.forEach(function (l) {
-        var log = sanitizeLog(l);
-        if (log) base.logs.push(log);
-      });
-    }
-    base.logs.sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
+    var history = Array.isArray(raw.workoutHistory) ? raw.workoutHistory : (Array.isArray(raw.logs) ? raw.logs : []);
+    history.forEach(function (l) {
+      var log = sanitizeLog(l);
+      if (log) base.workoutHistory.push(log);
+    });
+    base.workoutHistory.sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
 
     base.activeSession = sanitizeActiveSession(raw.activeSession);
     if (base.activeSession && !base.program) base.activeSession = null;
@@ -353,7 +386,7 @@
      Logs, last performance, progression, PRs
      ------------------------------------------------------------------------ */
   function sortedLogsDesc() {
-    return state.logs.slice().sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
+    return state.workoutHistory.slice().sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
   }
 
   function lastEntryForExercise(exerciseId) {
@@ -403,9 +436,11 @@
     return sets && sets.length && sets.every(function (s) { return s.done; });
   }
 
-  function hitTopRange(sets, repMax) {
+  function hitTopRange(sets, repMax, targetRir) {
     var working = (sets || []).filter(function (s) { return s && s.done !== false && num(s.reps, 0) > 0; });
-    return !!working.length && working.every(function (s) { return num(s.reps, 0) >= repMax; });
+    return !!working.length && working.every(function (s) {
+      return num(s.reps, 0) >= repMax && (targetRir == null || num(s.rir, 0) >= targetRir);
+    });
   }
 
   function maxWeight(sets) {
@@ -424,7 +459,7 @@
         message: 'No history yet — pick a load that leaves 2 reps in reserve.'
       };
     }
-    var top = hitTopRange(last.sets, exercise.repMax);
+    var top = hitTopRange(last.sets, exercise.repMax, exercise.rir);
     var bestWeight = maxWeight(last.sets);
     var inc = incrementKg(exercise.exerciseId);
     var suggested = top ? round(bestWeight + inc, 2) : null;
@@ -500,7 +535,7 @@
 
   function thisWeekLogs() {
     var start = startOfWeek(new Date());
-    return state.logs.filter(function (log) { return new Date(log.date) >= start; });
+    return state.workoutHistory.filter(function (log) { return new Date(log.date) >= start; });
   }
 
   function logVolume(log) {
@@ -518,11 +553,11 @@
   }
 
   function totalVolume() {
-    return state.logs.reduce(function (sum, log) { return sum + logVolume(log); }, 0);
+    return state.workoutHistory.reduce(function (sum, log) { return sum + logVolume(log); }, 0);
   }
 
   function totalSets() {
-    return state.logs.reduce(function (sum, log) { return sum + logSets(log); }, 0);
+    return state.workoutHistory.reduce(function (sum, log) { return sum + logSets(log); }, 0);
   }
 
   function prSummary() {
@@ -538,7 +573,7 @@
       start.setDate(start.getDate() - i * 7);
       var end = new Date(start);
       end.setDate(end.getDate() + 7);
-      var logs = state.logs.filter(function (log) {
+      var logs = state.workoutHistory.filter(function (log) {
         var d = new Date(log.date);
         return d >= start && d < end;
       });
@@ -558,9 +593,9 @@
   }
 
   function sessionStreak() {
-    if (!state.logs.length) return 0;
+    if (!state.workoutHistory.length) return 0;
     var weeks = {};
-    state.logs.forEach(function (log) {
+    state.workoutHistory.forEach(function (log) {
       var d = startOfWeek(log.date);
       weeks[d.toISOString().slice(0, 10)] = true;
     });
@@ -626,7 +661,7 @@
       var activeDay = program.days.filter(function (d) { return d.id === state.activeSession.dayId; })[0];
       if (activeDay) return activeDay;
     }
-    if (!state.logs.length) return program.days[0];
+    if (!state.workoutHistory.length) return program.days[0];
     var last = sortedLogsDesc()[0];
     var index = program.days.findIndex(function (d) { return d.id === last.dayId; });
     if (index === -1) return program.days[0];
@@ -637,7 +672,7 @@
     if (!program) return [];
     var start = startOfWeek(new Date());
     return program.days.map(function (day) {
-      var done = state.logs.some(function (log) {
+      var done = state.workoutHistory.some(function (log) {
         return log.dayId === day.id && new Date(log.date) >= start;
       });
       return { day: day, done: done };
@@ -660,7 +695,8 @@
   function importPayload(raw) {
     if (!raw || typeof raw !== 'object') throw new Error('This file is not a FitCheck backup.');
     var incoming = raw.app === 'FitCheck' && raw.state ? raw.state : raw;
-    if (!incoming || typeof incoming !== 'object' || (!incoming.program && !Array.isArray(incoming.logs))) {
+    var incomingHistory = incoming && (incoming.workoutHistory || incoming.logs);
+    if (!incoming || typeof incoming !== 'object' || (!incoming.program && !Array.isArray(incomingHistory))) {
       throw new Error('No FitCheck program or history found in this file.');
     }
     var next = sanitizeState(incoming);

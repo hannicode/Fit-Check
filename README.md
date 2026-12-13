@@ -8,11 +8,13 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 
 - **Guided setup** — experience level, 2–6 training days, equipment access, goal, optional priority muscle, and a Mifflin-St Jeor protein/calorie helper using bodyweight, height, age, sex and training frequency. Theme selection is saved with the program.
 - **Split recommendations** — Full Body, Upper/Lower, PPL and hybrid splits, chosen from your schedule and experience with a short explanation.
-- **Editable program** — sets, rep ranges, target RIR, rest timers, exercise swaps, additions and removals, plus day renaming.
+- **Editable program** — sets, rep ranges, target RIR, rest prescriptions, exercise swaps, additions and removals, plus day renaming.
 - **Weekly volume audit** — primary sets count as 1, secondary stimulus as 0.5. Each muscle is plotted against its Low / Target / High hypertrophy range.
-- **Session logging** — weight and reps per set, previous-session comparison, completion toggles, automatic rest timer and a floating timer dock.
-- **Double progression** — when every working set reaches the top of its rep range, the next session suggests a load increase (+2.5 kg compound / +1.25 kg isolation by default).
-- **Progress** — estimated 1RM personal records, weekly volume trace, full session history and JSON export/import.
+- **Session logging** — weight, reps and RIR per set, a PREVIOUS column that shows your last logged performance, pre-filled weights, completion toggles and live PR badges.
+- **Double progression** — when every working set reaches the top of its rep range at or above the target RIR, the next session shows an increase-weight cue (+2.5 kg compound / +1.25 kg isolation by default).
+- **Complete & save** — timestamped session snapshots with total sets, total volume and new PRs, stored in the local workout history.
+- **Logbook** — a chronological archive of every completed session. Expand any entry to inspect every set, see per-exercise PRs, or delete an accidental log.
+- **Progress** — estimated 1RM personal records, weekly volume trace and JSON export/import.
 - **Four themes** — Obsidian Telemetry, Chalk & Slate, Warm Sand and Cobalt Lab. Theme and kg/lbs preference persist locally.
 
 ## Run locally
@@ -41,16 +43,16 @@ Weights are stored internally in kilograms; the interface converts to pounds whe
 ## Project structure
 
 ```
-index.html            App shell, header, icon sprite, modal/timer/toast roots
+index.html            App shell, header, icon sprite, modal/toast roots
 assets/styles.css     Theme tokens, layout and components
 assets/data.js        Exercise library, muscle targets, split blueprints
 assets/store.js       State schema, persistence, volume/progression math
 assets/generator.js   Program generation and exercise selection
 assets/ui-core.js     Shared UI primitives, modals, formatting, chrome
-assets/views.js       Landing, dashboard, program and progress views
+assets/views.js       Landing, dashboard, program, logbook and progress views
 assets/wizard.js      Onboarding and new-program wizard
 assets/modals.js      Settings and routine-editing dialogs
-assets/session.js     Workout logging, progression and rest timer
+assets/session.js     Workout logging, carryover, PR detection and save flow
 assets/app.js         Bootstrap, routing and event delegation
 ```
 

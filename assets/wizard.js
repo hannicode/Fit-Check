@@ -397,7 +397,6 @@
     state.settings.units = draft.weightUnit === 'lb' ? 'lb' : 'kg';
     S.applyTheme(draft.theme);
     S.save();
-    if (FC.session) FC.session.stopTimer(true);
 
     wizardState.generated = true;
     UI.closeModal();

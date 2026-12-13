@@ -9,7 +9,7 @@
 
   var viewEl = null;
   var currentView = 'landing';
-  var knownViews = ['landing', 'dashboard', 'program', 'progress', 'session'];
+  var knownViews = ['landing', 'dashboard', 'program', 'logbook', 'progress', 'session'];
   var suppressHash = false;
 
   function validView(view) {
@@ -27,6 +27,7 @@
     if (view === 'landing') return base;
     if (view === 'dashboard' && state.program) return state.program.name + ' — FitCheck';
     if (view === 'program') return 'Program — FitCheck';
+    if (view === 'logbook') return 'Logbook — FitCheck';
     if (view === 'progress') return 'Progress — FitCheck';
     if (view === 'session' && state.activeSession) return state.activeSession.dayName + ' — FitCheck';
     return base;
@@ -38,6 +39,7 @@
     currentView = view;
     if (view === 'landing') viewEl.innerHTML = UI.renderLanding();
     else if (view === 'program') viewEl.innerHTML = UI.renderProgram();
+    else if (view === 'logbook') viewEl.innerHTML = UI.renderLogbook();
     else if (view === 'progress') viewEl.innerHTML = UI.renderProgress();
     else if (view === 'session') viewEl.innerHTML = FC.session.render();
     else viewEl.innerHTML = UI.renderDashboard();
@@ -101,13 +103,14 @@
         return;
       }
       var incoming = raw && raw.app === 'FitCheck' && raw.state ? raw.state : raw;
-      if (!incoming || typeof incoming !== 'object' || (!incoming.program && !Array.isArray(incoming.logs))) {
+      var incomingHistory = incoming && (incoming.workoutHistory || incoming.logs);
+      if (!incoming || typeof incoming !== 'object' || (!incoming.program && !Array.isArray(incomingHistory))) {
         UI.toast('No FitCheck program or history found in that backup.', 'bad');
         return;
       }
       var summary = [];
       if (incoming.program && incoming.program.days) summary.push(incoming.program.days.length + ' training days');
-      if (Array.isArray(incoming.logs)) summary.push(incoming.logs.length + ' logged sessions');
+      if (Array.isArray(incomingHistory)) summary.push(incomingHistory.length + ' logged sessions');
       UI.confirm({
         title: 'Import this backup?',
         message: 'This replaces the current program, profile, settings and history with the file contents. ' + (summary.length ? 'The file contains ' + summary.join(' and ') + '.' : ''),
@@ -118,7 +121,6 @@
             S.importPayload(raw);
             var state = S.get();
             S.applyTheme(state.settings.theme);
-            FC.session.stopTimer(true);
             UI.closeModal();
             navigate(state.program ? 'dashboard' : 'landing');
             UI.toast('Backup restored.', 'good');
@@ -175,10 +177,27 @@
       onConfirm: function () {
         S.reset();
         S.applyTheme('obsidian');
-        FC.session.stopTimer(true);
         UI.closeModal();
         navigate('landing');
         UI.toast('All local FitCheck data cleared.');
+      }
+    });
+  }
+
+  function deleteLog(logId) {
+    var state = S.get();
+    var log = (state.workoutHistory || []).filter(function (l) { return l.id === logId; })[0];
+    if (!log) { UI.toast('Session not found.', 'bad'); return; }
+    UI.confirm({
+      title: 'Delete this session?',
+      message: 'The ' + UI.fmtDate(log.date) + ' ' + log.dayName + ' session will be removed from the logbook. PREVIOUS values and PRs recalculate from the remaining history.',
+      confirmLabel: 'Delete session',
+      danger: true,
+      onConfirm: function () {
+        state.workoutHistory = state.workoutHistory.filter(function (l) { return l.id !== logId; });
+        S.save();
+        refresh();
+        UI.toast('Session deleted.');
       }
     });
   }
@@ -264,13 +283,10 @@
       case 'discard-session': FC.session.discard(); return true;
       case 'toggle-set': FC.session.toggleSet(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10)); return true;
       case 'add-set': FC.session.addSet(parseInt(el.getAttribute('data-entry'), 10)); return true;
-      case 'start-rest': FC.session.startRest(parseInt(el.getAttribute('data-rest'), 10)); return true;
-      case 'timer-pause': FC.session.pauseResume(); return true;
-      case 'timer-add': FC.session.addTime(); return true;
-      case 'timer-skip': FC.session.skipRest(); return true;
 
       /* Progress & data */
       case 'view-log': UI.openLogDetails(el.getAttribute('data-log')); return true;
+      case 'delete-log': deleteLog(el.getAttribute('data-log')); return true;
       case 'export-data': exportData(); return true;
       case 'import-data': {
         var fileInput = document.getElementById('import-file');
@@ -370,7 +386,7 @@
     if (!initial || initial === 'home') initial = state.program ? 'dashboard' : 'landing';
     navigate(initial);
 
-    // Keep the dock's rest timer visible if the app resumes.
+    // Surface an unfinished session without interrupting the current view.
     if (state.activeSession && initial !== 'session') {
       UI.toast('An unfinished session is waiting. Resume it when you are ready.');
     }

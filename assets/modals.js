@@ -162,7 +162,7 @@
           '<button class="btn btn-ghost btn-sm" type="button" data-action="import-data">' + icon('upload', 'icon-sm') + ' Import JSON</button>' +
           '<button class="btn btn-ghost btn-sm" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>' +
         '</div>' +
-        '<p class="help" style="margin-top:9px">' + state.logs.length + ' sessions · ' + S.totalSets() + ' sets · ' + esc(S.formatVolume(S.totalVolume())) + ' lifetime volume.</p>' +
+        '<p class="help" style="margin-top:9px">' + state.workoutHistory.length + ' sessions · ' + S.totalSets() + ' sets · ' + esc(S.formatVolume(S.totalVolume())) + ' lifetime volume.</p>' +
       '</section>' +
       '<div class="settings-divider"></div>' +
       '<section class="danger-zone">' +
@@ -204,16 +204,16 @@
         '<div class="field"><label for="edit-rep-max">Rep range max</label><input class="input num" id="edit-rep-max" name="repMax" type="number" min="1" max="100" step="1" value="' + ex.repMax + '"></div>' +
       '</div>' +
       '<div class="field" style="margin-bottom:12px">' +
-        '<label for="edit-rest">Rest timer (seconds)</label>' +
+        '<label for="edit-rest">Rest prescription (seconds)</label>' +
         '<input class="input num" id="edit-rest" name="rest" type="number" min="0" max="1200" step="15" value="' + ex.rest + '">' +
-        '<p class="help">Prescription shown as ' + fmtRest(ex.rest) + ' rest. Use 0 to disable automatic rest.</p>' +
+        '<p class="help">Shown in the routine as ' + fmtRest(ex.rest) + ' rest. FitCheck does not run a countdown timer.</p>' +
       '</div>' +
       '<p class="help" id="edit-error" style="color:var(--bad);min-height:1.2em"></p>' +
     '</form>';
 
     UI.openModal({
       title: 'Edit prescription',
-      subtitle: 'Sets, rep range, RIR and rest for this movement.',
+      subtitle: 'Sets, rep range, RIR and rest prescription for this movement.',
       size: 'sm',
       body: body,
       footer: '<button class="btn btn-ghost" type="button" data-edit-cancel>Cancel</button>' +
@@ -431,24 +431,28 @@
   }
 
   function openLogDetails(logId) {
-    var log = S.get().logs.filter(function (l) { return l.id === logId; })[0];
+    var log = S.get().workoutHistory.filter(function (l) { return l.id === logId; })[0];
     if (!log) { UI.toast('Session not found.', 'bad'); return; }
     var entries = log.entries.map(function (entry) {
       var rows = entry.sets.map(function (set, i) {
-        return '<tr><td class="num">' + (i + 1) + '</td><td class="num">' + esc(S.formatWeight(set.weightKg)) + '</td><td class="num">' + set.reps + '</td><td class="num">' + set.rir + '</td></tr>';
+        return '<tr><td class="num">' + (i + 1) + '</td><td class="num">' + (set.weightKg > 0 ? esc(S.formatWeight(set.weightKg)) : 'BW') + '</td><td class="num">' + set.reps + '</td><td class="num">' + set.rir + '</td></tr>';
       }).join('');
+      var prTags = (entry.prs || []).map(function (pr) { return '<span class="tag tag-good">' + esc(pr.label) + '</span>'; }).join('');
       return '<div style="margin-bottom:18px">' +
         '<div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:6px">' +
           '<div><div class="pr-name">' + esc(entry.name) + '</div><div class="pr-sub">' + esc(D.muscleName(entry.muscle)) + '</div></div>' +
-          '<span class="tag">' + entry.sets.length + ' sets</span>' +
+          (prTags ? '<span class="pr-badge">🏆 PR</span>' : '<span class="tag">' + entry.sets.length + ' sets</span>') +
         '</div>' +
         '<table class="data-table"><thead><tr><th>Set</th><th>Weight</th><th>Reps</th><th>RIR</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        (prTags ? '<div class="logbook-prs">' + prTags + '</div>' : '') +
       '</div>';
     }).join('');
 
+    var totalSets = log.totalSets != null ? log.totalSets : S.logSets(log);
+    var totalVolume = log.totalVolume != null ? log.totalVolume : S.logVolume(log);
     var body = '<div class="summary-stats">' +
-        '<div class="summary-stat"><div class="label">Sets</div><div class="value">' + S.logSets(log) + '</div></div>' +
-        '<div class="summary-stat"><div class="label">Volume</div><div class="value">' + esc(S.formatVolume(S.logVolume(log))) + '</div></div>' +
+        '<div class="summary-stat"><div class="label">Sets</div><div class="value">' + totalSets + '</div></div>' +
+        '<div class="summary-stat"><div class="label">Volume</div><div class="value">' + esc(S.formatVolume(totalVolume)) + '</div></div>' +
         '<div class="summary-stat"><div class="label">Duration</div><div class="value">' + esc(log.durationSec ? UI.fmtDuration(log.durationSec) : '—') + '</div></div>' +
       '</div>' +
       '<div class="inline-kv" style="margin-bottom:18px"><span><strong>' + esc(UI.fmtDate(log.date)) + '</strong></span><span>Started <strong>' + esc(new Date(log.startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })) + '</strong></span></div>' +

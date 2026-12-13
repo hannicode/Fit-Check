@@ -108,7 +108,7 @@
             '<div class="how-step"><span class="how-num">01</span><div><h3>Calibrate experience</h3><p>Beginner volume with foundational patterns, or a higher-volume hypertrophy bias with targeted isolations.</p></div></div>',
             '<div class="how-step"><span class="how-num">02</span><div><h3>Set availability & equipment</h3><p>Two to six training days. FitCheck recommends Full Body, Upper/Lower or Push/Pull/Legs and explains why it fits.</p></div></div>',
             '<div class="how-step"><span class="how-num">03</span><div><h3>Choose focus & theme</h3><p>Pick a goal, optionally bias a priority muscle, and see a simple protein and calorie starting point.</p></div></div>',
-            '<div class="how-step"><span class="how-num">04</span><div><h3>Log, progress, export</h3><p>Run the rest timer, log weight and reps, watch PRs and estimated 1RM, then export a JSON backup.</p></div></div>',
+            '<div class="how-step"><span class="how-num">04</span><div><h3>Log, progress, export</h3><p>Log every set with a PREVIOUS reference, watch PRs and estimated 1RM, then export a JSON backup.</p></div></div>',
           '</div>',
         '</div>',
       '</section>',
@@ -260,7 +260,7 @@
           '<section class="card card-pad">',
             '<div class="card-head">',
               '<div><div class="card-kicker">Telemetry</div><h2 class="card-title">Recent sessions</h2></div>',
-              '<button class="btn btn-ghost btn-sm" type="button" data-action="navigate" data-view="progress">All</button>',
+              '<button class="btn btn-ghost btn-sm" type="button" data-action="navigate" data-view="logbook">All</button>',
             '</div>',
             '<div class="recent-list">' + recentMarkup + '</div>',
           '</section>',
@@ -341,6 +341,103 @@
           '<p class="volume-note">Primary sets count as 1. Secondary stimulus counts as 0.5. The highlighted band is the target hypertrophy range for each muscle.</p>',
         '</aside>',
       '</div>'
+    ].join('');
+  }
+
+  /* ------------------------------------------------------------------------
+     Logbook
+     ------------------------------------------------------------------------ */
+  function renderLogbook() {
+    var state = S.get();
+    var logs = S.sortedLogsDesc();
+    var units = state.settings.units;
+    var prs = S.computePRs();
+    var total = S.totalVolume();
+    var totalDisplay = units === 'lb' ? total * 2.2046226218 : total;
+    var next = S.nextDay(state.program);
+
+    function volumeOf(log) {
+      return log.totalVolume != null ? log.totalVolume : S.logVolume(log);
+    }
+
+    function setsOf(log) {
+      return log.totalSets != null ? log.totalSets : S.logSets(log);
+    }
+
+    var entries = logs.length ? logs.map(function (log) {
+      var logPrCount = (log.prs || []).length;
+      var exerciseMarkup = log.entries.map(function (entry) {
+        var rows = entry.sets.map(function (set, index) {
+          return '<tr>' +
+            '<td class="num">' + (index + 1) + '</td>' +
+            '<td class="num">' + (set.weightKg > 0 ? esc(S.formatWeight(set.weightKg, units)) : 'BW') + '</td>' +
+            '<td class="num">' + set.reps + '</td>' +
+            '<td class="num">' + set.rir + '</td>' +
+          '</tr>';
+        }).join('');
+        var entryPrs = entry.prs || [];
+        return '<div class="logbook-ex">' +
+          '<div class="logbook-ex-head">' +
+            '<div><div class="pr-name">' + esc(entry.name) + '</div><div class="pr-sub">' + esc(D.muscleName(entry.muscle)) + ' · ' + entry.sets.length + ' sets</div></div>' +
+            (entryPrs.length ? '<span class="pr-badge">🏆 ' + entryPrs.length + ' PR' + (entryPrs.length > 1 ? 's' : '') + '</span>' : '') +
+          '</div>' +
+          '<div class="table-scroll"><table class="data-table logbook-table"><thead><tr><th>Set</th><th>Weight</th><th>Reps</th><th>RIR</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+          (entryPrs.length ? '<div class="logbook-prs">' + entryPrs.map(function (pr) {
+            return '<span class="tag tag-good">' + esc(pr.label) + '</span>';
+          }).join('') + '</div>' : '') +
+        '</div>';
+      }).join('');
+
+      var started = new Date(log.startedAt);
+      var startedLabel = isFinite(started.getTime())
+        ? started.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+        : '—';
+
+      return '<details class="logbook-entry">' +
+        '<summary class="logbook-summary">' +
+          '<span class="logbook-date">' + esc(UI.fmtDate(log.date)) + '</span>' +
+          '<span class="logbook-day">' + esc(log.dayName) + '</span>' +
+          '<span class="logbook-meta">' + setsOf(log) + ' sets · ' + esc(S.formatVolume(volumeOf(log))) + (log.durationSec ? ' · ' + esc(UI.fmtDuration(log.durationSec)) : '') + (logPrCount ? ' · <span class="pr-inline">🏆 ' + logPrCount + ' PR' + (logPrCount > 1 ? 's' : '') + '</span>' : '') + '</span>' +
+          '<span class="logbook-caret" aria-hidden="true">' + icon('right', 'icon-sm') + '</span>' +
+        '</summary>' +
+        '<div class="logbook-body">' +
+          '<div class="logbook-toolbar">' +
+            '<span class="help">Started ' + esc(startedLabel) + ' · ' + esc(S.formatVolume(volumeOf(log))) + ' total volume</span>' +
+            '<button class="btn btn-ghost btn-sm" type="button" data-action="delete-log" data-log="' + esc(log.id) + '">' + icon('trash', 'icon-sm') + ' Delete session</button>' +
+          '</div>' +
+          exerciseMarkup +
+        '</div>' +
+      '</details>';
+    }).join('') : '<div class="empty-state"><strong>The logbook is empty.</strong><br>Complete a session and every set, PR and volume total will land here.</div>';
+
+    return [
+      '<div class="page-head">',
+        '<div>',
+          '<span class="eyebrow">Timestamped training archive</span>',
+          '<h1 class="page-title">Logbook</h1>',
+          '<p class="page-sub">Every completed session, newest first. Expand a day to inspect each set, see the PRs it produced, or remove an accidental entry.</p>',
+        '</div>',
+        '<div class="page-actions">',
+          (next ? '<button class="btn btn-primary" type="button" data-action="start-session" data-day="' + esc(next.id) + '">' + icon('play', 'icon-sm') + ' Start ' + esc(next.name) + '</button>' : ''),
+          '<button class="btn btn-outline" type="button" data-action="export-data">' + icon('download', 'icon-sm') + ' Export</button>',
+          '<button class="btn btn-ghost" type="button" data-action="import-data">' + icon('upload', 'icon-sm') + ' Import</button>',
+        '</div>',
+      '</div>',
+
+      '<div class="stat-strip">',
+        '<div class="stat-cell"><div class="stat-label">Sessions archived</div><div class="stat-value">' + logs.length + '</div></div>',
+        '<div class="stat-cell"><div class="stat-label">Working sets</div><div class="stat-value">' + S.totalSets() + '</div></div>',
+        '<div class="stat-cell"><div class="stat-label">Volume lifted</div><div class="stat-value">' + UI.compactNumber(totalDisplay) + ' <small>' + (units === 'lb' ? 'lb' : 'kg') + '</small></div></div>',
+        '<div class="stat-cell"><div class="stat-label">Estimated 1RM PRs</div><div class="stat-value">' + prs.filter(function (p) { return p.bestE1rm > 0; }).length + ' <small>lifts</small></div></div>',
+      '</div>',
+
+      '<section class="card card-pad logbook-card" style="margin-top:18px">',
+        '<div class="card-head">',
+          '<div><div class="card-kicker">Chronological archive</div><h2 class="card-title">Completed sessions</h2></div>',
+          '<span class="tag">Newest first</span>',
+        '</div>',
+        '<div class="logbook-list">' + entries + '</div>',
+      '</section>'
     ].join('');
   }
 
@@ -456,5 +553,6 @@
   UI.renderLanding = renderLanding;
   UI.renderDashboard = renderDashboard;
   UI.renderProgram = renderProgram;
+  UI.renderLogbook = renderLogbook;
   UI.renderProgress = renderProgress;
 })();
