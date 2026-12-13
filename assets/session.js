@@ -18,14 +18,16 @@
   function buildSession(day) {
     var entries = day.exercises.map(function (ex) {
       var last = S.lastEntryForExercise(ex.exerciseId);
+      var lastWorking = last ? S.workingSets(last.sets).filter(function (s) { return s.reps > 0; }) : [];
       var sets = [];
       for (var i = 0; i < ex.sets; i += 1) {
-        var prev = last && last.sets.length ? (last.sets[i] || last.sets[last.sets.length - 1]) : null;
+        var prev = lastWorking.length ? (lastWorking[i] || lastWorking[lastWorking.length - 1]) : null;
         sets.push({
           weightKg: prev ? prev.weightKg : 0,
           reps: 0,
           rir: ex.rir,
           done: false,
+          warmup: false,
           prefilled: !!prev && (prev.weightKg || 0) > 0
         });
       }
@@ -124,10 +126,12 @@
     var map = {};
     S.get().workoutHistory.forEach(function (log) {
       (log.entries || []).forEach(function (entry) {
+        var working = S.workingSets(entry.sets);
+        if (!working.length) return;
         var current = map[entry.exerciseId] || { e1rm: 0, weight: 0, reps: 0 };
-        var e1rm = S.bestE1rm(entry.sets);
-        var weight = S.maxWeight(entry.sets);
-        var reps = entry.sets.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
+        var e1rm = S.bestE1rm(working);
+        var weight = S.maxWeight(working);
+        var reps = working.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
         map[entry.exerciseId] = {
           e1rm: Math.max(current.e1rm, e1rm),
           weight: Math.max(current.weight, weight),
@@ -139,7 +143,7 @@
   }
 
   function setBeatsRecord(set, prior) {
-    if (!prior || !set.done || set.reps <= 0) return false;
+    if (!prior || !set.done || set.warmup || set.reps <= 0) return false;
     var e1rm = S.estimated1RM(set.weightKg, set.reps);
     if (set.weightKg > prior.weight + 0.001) return true;
     if (e1rm > prior.e1rm + 0.05) return true;
@@ -149,8 +153,9 @@
 
   function statusForEntry(entry) {
     var last = S.lastEntryForExercise(entry.exerciseId);
-    var lastTop = !!(last && last.sets.length >= entry.targetSets && S.hitTopRange(last.sets, entry.repMax, entry.rir));
-    var lastBest = last ? S.maxWeight(last.sets) : 0;
+    var lastWorking = last ? S.workingSets(last.sets) : [];
+    var lastTop = !!(last && lastWorking.length >= entry.targetSets && S.hitTopRange(lastWorking, entry.repMax, entry.rir));
+    var lastBest = lastWorking.length ? S.maxWeight(lastWorking) : 0;
     var suggested = lastTop && lastBest > 0 ? S.round(lastBest + S.incrementKg(entry.exerciseId), 2) : null;
     var suggestion = null;
 
@@ -161,21 +166,28 @@
       };
     }
 
-    return { last: last, lastTop: lastTop, suggested: suggested, suggestion: suggestion };
+    return { last: last, lastWorking: lastWorking, lastTop: lastTop, suggested: suggested, suggestion: suggestion };
   }
 
   function render() {
+    closePlates();
     var state = S.get();
     var active = state.activeSession;
     if (!active) return '';
     var units = state.settings.units;
-    var totalSets = active.entries.reduce(function (sum, e) { return sum + e.sets.length; }, 0);
-    var doneSets = active.entries.reduce(function (sum, e) { return sum + e.sets.filter(function (s) { return s.done; }).length; }, 0);
+    var totalSets = active.entries.reduce(function (sum, e) {
+      return sum + e.sets.filter(function (s) { return !s.warmup; }).length;
+    }, 0);
+    var doneSets = active.entries.reduce(function (sum, e) {
+      return sum + e.sets.filter(function (s) { return s.done && !s.warmup; }).length;
+    }, 0);
     var doneEntries = active.entries.reduce(function (sum, e) {
-      return sum + (e.sets.some(function (s) { return s.done; }) ? 1 : 0);
+      return sum + (e.sets.some(function (s) { return s.done && !s.warmup; }) ? 1 : 0);
     }, 0);
     var volume = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.reduce(function (inner, s) { return inner + (s.done ? (s.weightKg || 0) * (s.reps || 0) : 0); }, 0);
+      return sum + e.sets.reduce(function (inner, s) {
+        return inner + (s.done && !s.warmup ? (s.weightKg || 0) * (s.reps || 0) : 0);
+      }, 0);
     }, 0);
     var percent = totalSets ? Math.round(doneSets / totalSets * 100) : 0;
     var started = new Date(active.startedAt);
@@ -186,17 +198,34 @@
     var blocks = active.entries.map(function (entry, entryIndex) {
       var status = statusForEntry(entry);
       var last = status.last;
+      var lastWorking = status.lastWorking;
       var prior = bestMap[entry.exerciseId] || null;
+      var note = S.exerciseNote(entry.exerciseId);
+      var workingOrdinal = 0;
 
       var rows = entry.sets.map(function (set, setIndex) {
-        var prev = last && last.sets[setIndex] ? last.sets[setIndex] : (last && last.sets[last.sets.length - 1]);
+        var prev;
+        if (set.warmup) {
+          prev = last && last.sets[setIndex] ? last.sets[setIndex] : (lastWorking.length ? lastWorking[0] : null);
+        } else {
+          prev = lastWorking.length ? (lastWorking[workingOrdinal] || lastWorking[lastWorking.length - 1]) : null;
+          workingOrdinal += 1;
+        }
         var isPr = setBeatsRecord(set, prior);
         if (isPr) livePrCount += 1;
-        var top = set.done && set.reps >= entry.repMax;
-        return '<tr class="set-row' + (set.done ? ' is-done' : '') + (top ? ' is-top' : '') + (isPr ? ' is-pr' : '') + '">' +
-          '<td><span class="set-num">' + String(setIndex + 1).padStart(2, '0') + '</span>' + (isPr ? '<span class="pr-badge">🏆 PR</span>' : '') + '</td>' +
+        var top = set.done && !set.warmup && set.reps >= entry.repMax;
+        var label = set.warmup ? 'W' : String(workingOrdinal).padStart(2, '0');
+        var toggleLabel = set.warmup
+          ? 'Warm-up set. Click to make it a working set.'
+          : 'Working set ' + workingOrdinal + '. Click to make it a warm-up set.';
+        return '<tr class="set-row' + (set.done ? ' is-done' : '') + (top ? ' is-top' : '') + (isPr ? ' is-pr' : '') + (set.warmup ? ' is-warmup' : '') + '">' +
+          '<td><button class="set-num-btn' + (set.warmup ? ' is-warmup' : '') + '" type="button" data-action="toggle-warmup" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-pressed="' + (set.warmup ? 'true' : 'false') + '" aria-label="' + esc(toggleLabel) + '" title="' + esc(toggleLabel) + '">' + label + '</button>' +
+            (isPr ? '<span class="pr-badge">🏆 PR</span>' : '') + '</td>' +
           '<td>' + previousMarkup(prev, units) + '</td>' +
-          '<td><input class="set-input' + (set.prefilled ? ' is-prefilled' : '') + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="BW" value="' + esc(displayWeightValue(set.weightKg)) + '" data-session-field="weight" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' weight in ' + (units === 'lb' ? 'pounds' : 'kilograms')) + '"></td>' +
+          '<td><div class="weight-cell">' +
+            '<input class="set-input' + (set.prefilled ? ' is-prefilled' : '') + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="BW" value="' + esc(displayWeightValue(set.weightKg)) + '" data-session-field="weight" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' weight in ' + (units === 'lb' ? 'pounds' : 'kilograms')) + '">' +
+            (S.isBarbellExercise(entry.exerciseId) ? '<button class="plate-btn" type="button" data-action="toggle-plates" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-haspopup="dialog" aria-expanded="false" aria-label="Show plates per side for ' + esc(entry.name) + ' set ' + (setIndex + 1) + '" title="Plates per side">' + icon('plates', 'icon-sm') + '</button>' : '') +
+          '</div></td>' +
           '<td><input class="set-input" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="' + entry.repMin + '–' + entry.repMax + '" value="' + (set.reps > 0 ? set.reps : '') + '" data-session-field="reps" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' reps') + '"></td>' +
           '<td><select class="set-rir" data-session-field="rir" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' RIR') + '">' +
             [0, 1, 2, 3, 4, 5].map(function (r) { return '<option value="' + r + '"' + (set.rir === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') +
@@ -213,6 +242,10 @@
             (status.lastTop ? '<div class="progression-cue" title="' + esc(status.suggested ? 'Next load around ' + S.formatWeight(status.suggested) : 'Progress the load next session') + '">' + icon('trend', 'icon-sm') + ' ↑ Increase weight next</div>' : '') +
           '</div>' +
         '</div>' +
+        '<div class="ex-note-row">' +
+          '<span class="ex-note-label">Cue</span>' +
+          '<input class="ex-note-input" type="text" maxlength="160" value="' + esc(note) + '" placeholder="Seat pin #4, control eccentric…" data-exercise-note data-entry="' + entryIndex + '" aria-label="Persistent setup note for ' + esc(entry.name) + '">' +
+        '</div>' +
         (status.suggestion ? '<div class="suggest note">' + icon('dots') + '<span>' + esc(status.suggestion.text) + '</span></div>' : '') +
         '<table class="set-table">' +
           '<thead><tr><th>Set</th><th>Previous</th><th>' + (units === 'lb' ? 'Lbs' : 'Kg') + '</th><th>Reps</th><th>RIR</th><th>Done</th></tr></thead>' +
@@ -220,14 +253,16 @@
         '</table>' +
         '<div class="set-foot">' +
           '<button class="btn btn-ghost btn-sm add-set" type="button" data-action="add-set" data-entry="' + entryIndex + '">' + icon('plus', 'icon-sm') + ' Add set</button>' +
-          '<span class="prev-note">' + (last ? 'Last: ' + esc(UI.fmtDateShort(last.date)) + ' · ' + esc(topSetSummary(last.sets, units)) : 'No previous session') + '</span>' +
+          '<span class="prev-note">' + (lastWorking.length ? 'Last: ' + esc(UI.fmtDateShort(last.date)) + ' · ' + esc(topSetSummary(lastWorking, units)) : (last ? 'No previous working sets' : 'No previous session')) + '</span>' +
         '</div>' +
       '</article>';
     }).join('');
 
     var navLinks = active.entries.map(function (entry, index) {
-      var complete = entry.sets.every(function (s) { return s.done; });
-      return '<a class="session-ex-link' + (complete ? ' is-complete' : '') + '" href="#session-entry-' + index + '"><span>' + esc(entry.name) + '</span><span class="mono">' + entry.sets.filter(function (s) { return s.done; }).length + '/' + entry.sets.length + '</span></a>';
+      var working = entry.sets.filter(function (s) { return !s.warmup; });
+      var done = working.filter(function (s) { return s.done; }).length;
+      var complete = working.length > 0 && done === working.length;
+      return '<a class="session-ex-link' + (complete ? ' is-complete' : '') + '" href="#session-entry-' + index + '"><span>' + esc(entry.name) + '</span><span class="mono">' + done + '/' + working.length + '</span></a>';
     }).join('');
 
     return '<div class="shell session-page" style="padding-inline:0">' +
@@ -237,7 +272,7 @@
           '<h1 class="session-title">' + esc(active.dayName) + '</h1>' +
           '<div class="session-sub">' +
             '<span class="pill">' + icon('timer', 'icon-sm') + ' <span data-session-elapsed>' + UI.fmtClock(elapsed) + '</span></span>' +
-            '<span class="pill">' + doneSets + ' / ' + totalSets + ' sets</span>' +
+            '<span class="pill">' + doneSets + ' / ' + totalSets + ' working sets</span>' +
             '<span class="pill">' + (doneEntries) + ' / ' + active.entries.length + ' movements started</span>' +
             (livePrCount ? '<span class="pill pr-pill">🏆 ' + livePrCount + ' PR' + (livePrCount > 1 ? 's' : '') + '</span>' : '') +
           '</div>' +
@@ -254,7 +289,7 @@
           '<div class="session-complete-bar">' +
             '<div class="complete-copy">' +
               '<div class="card-kicker">Session control</div>' +
-              '<div class="complete-title">' + doneSets + ' / ' + totalSets + ' sets · ' + esc(S.formatVolume(volume)) + ' logged</div>' +
+              '<div class="complete-title">' + doneSets + ' / ' + totalSets + ' working sets · ' + esc(S.formatVolume(volume)) + ' logged</div>' +
               '<p class="help">Save to update PREVIOUS values, add PRs to the logbook and carry your weights into the next session.</p>' +
             '</div>' +
             '<div class="complete-actions">' +
@@ -317,15 +352,24 @@
     }
     S.save();
     updateLiveMetrics();
+    if (platesPop && platesPop.__entry === entryIndex && platesPop.__set === setIndex) {
+      renderPlates(entry, set);
+    }
   }
 
   function updateLiveMetrics() {
     var active = S.get().activeSession;
     if (!active) return;
-    var total = active.entries.reduce(function (sum, e) { return sum + e.sets.length; }, 0);
-    var done = active.entries.reduce(function (sum, e) { return sum + e.sets.filter(function (s) { return s.done; }).length; }, 0);
+    var total = active.entries.reduce(function (sum, e) {
+      return sum + e.sets.filter(function (s) { return !s.warmup; }).length;
+    }, 0);
+    var done = active.entries.reduce(function (sum, e) {
+      return sum + e.sets.filter(function (s) { return s.done && !s.warmup; }).length;
+    }, 0);
     var volume = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.reduce(function (inner, s) { return inner + (s.done ? (s.weightKg || 0) * (s.reps || 0) : 0); }, 0);
+      return sum + e.sets.reduce(function (inner, s) {
+        return inner + (s.done && !s.warmup ? (s.weightKg || 0) * (s.reps || 0) : 0);
+      }, 0);
     }, 0);
     var percent = total ? Math.round(done / total * 100) : 0;
     document.querySelectorAll('[data-live-sets]').forEach(function (el) { el.textContent = done + ' / ' + total; });
@@ -364,12 +408,121 @@
       reps: 0,
       rir: entry.rir,
       done: false,
+      warmup: false,
       prefilled: !!(target && target.weightKg > 0)
     });
     S.save();
     if (FC.app) FC.app.refresh();
     var input = document.querySelector('[data-session-field="reps"][data-entry="' + entryIndex + '"][data-set="' + (entry.sets.length - 1) + '"]');
     if (input) input.focus();
+  }
+
+  function setNote(entryIndex, value) {
+    var entry = parseEntry(entryIndex);
+    if (!entry) return;
+    S.setExerciseNote(entry.exerciseId, value);
+  }
+
+  function toggleWarmup(entryIndex, setIndex) {
+    var entry = parseEntry(entryIndex);
+    if (!entry || !entry.sets[setIndex]) return;
+    var set = entry.sets[setIndex];
+    set.warmup = !set.warmup;
+    S.save();
+    if (FC.app) FC.app.refresh();
+    var btn = document.querySelector('[data-action="toggle-warmup"][data-entry="' + entryIndex + '"][data-set="' + setIndex + '"]');
+    if (btn) btn.focus({ preventScroll: true });
+  }
+
+  /* ------------------------------------------------------------------------
+     Plate calculator popover
+     ------------------------------------------------------------------------ */
+  var platesPop = null;
+  var plateListeners = false;
+
+  function closePlates() {
+    if (!platesPop) return;
+    var btn = platesPop.__btn;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (platesPop.parentNode) platesPop.parentNode.removeChild(platesPop);
+    platesPop = null;
+  }
+
+  function onPlatesPointerDown(event) {
+    if (!platesPop) return;
+    if (platesPop.contains(event.target)) return;
+    if (event.target.closest && event.target.closest('[data-action="toggle-plates"]')) return;
+    closePlates();
+  }
+
+  function onPlatesKeydown(event) {
+    if (event.key === 'Escape') closePlates();
+  }
+
+  function formatPlateValue(n) {
+    var v = S.round(n, 2);
+    return Math.abs(v - Math.round(v)) < 0.001 ? String(Math.round(v)) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  }
+
+  function renderPlates(entry, set) {
+    if (!platesPop) return;
+    var units = S.get().settings.units;
+    var unitLabel = units === 'lb' ? 'lb' : 'kg';
+    var total = S.toDisplayWeight(set.weightKg || 0, units);
+    var math = S.plateMath(total, units);
+    var body;
+
+    if (!set.weightKg) {
+      body = '<p class="plates-hint">Enter a weight to see plates per side. Empty bar: ' + formatPlateValue(math.bar) + ' ' + unitLabel + '.</p>';
+    } else if (math.underBar) {
+      body = '<p class="plates-hint">' + formatPlateValue(total) + ' ' + unitLabel + ' is below the ' + formatPlateValue(math.bar) + ' ' + unitLabel + ' bar.</p>';
+    } else {
+      var chips = math.plates.length
+        ? math.plates.map(function (p) {
+            return '<span class="plate-chip"><b>' + formatPlateValue(p.weight) + '</b><span>× ' + p.count + '</span></span>';
+          }).join('')
+        : '<span class="plates-hint">No plates needed.</span>';
+      var leftover = math.remainder > 0.001
+        ? 'closest ' + formatPlateValue(total - math.remainder * 2) + ' ' + unitLabel + ' · ' + formatPlateValue(math.remainder * 2) + ' ' + unitLabel + ' short'
+        : 'exact load';
+      body = '<div class="plates-per-side"><span class="plates-value">' + formatPlateValue(math.perSide) + '</span><span class="plates-unit">' + unitLabel + ' per side</span></div>' +
+        '<div class="plates-chips">' + chips + '</div>' +
+        '<div class="plates-note">' + formatPlateValue(math.bar) + ' ' + unitLabel + ' bar · ' + leftover + '</div>';
+    }
+
+    platesPop.innerHTML = '<div class="plates-pop-head"><span>Plate calculator</span><button class="plates-close" type="button" aria-label="Close plate calculator">' + icon('x', 'icon-sm') + '</button></div>' + body;
+    platesPop.querySelector('.plates-close').addEventListener('click', closePlates);
+  }
+
+  function togglePlates(btn) {
+    if (!btn) return;
+    if (platesPop && platesPop.__btn === btn) { closePlates(); return; }
+    closePlates();
+    var entryIndex = parseInt(btn.getAttribute('data-entry'), 10);
+    var setIndex = parseInt(btn.getAttribute('data-set'), 10);
+    var entry = parseEntry(entryIndex);
+    if (!entry || !entry.sets[setIndex]) return;
+
+    var pop = document.createElement('div');
+    pop.className = 'plates-pop';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Plate calculator for ' + entry.name + ' set ' + (setIndex + 1));
+    pop.__btn = btn;
+    pop.__entry = entryIndex;
+    pop.__set = setIndex;
+    document.body.appendChild(pop);
+    platesPop = pop;
+    btn.setAttribute('aria-expanded', 'true');
+    renderPlates(entry, entry.sets[setIndex]);
+
+    var rect = btn.getBoundingClientRect();
+    var width = pop.offsetWidth || 240;
+    var height = pop.offsetHeight || 150;
+    var left = Math.max(10, Math.min(window.innerWidth - width - 10, rect.left + rect.width / 2 - width / 2));
+    var top = rect.bottom + 8;
+    if (top + height > window.innerHeight - 10) top = Math.max(10, rect.top - height - 8);
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
   }
 
   /* ------------------------------------------------------------------------
@@ -399,13 +552,14 @@
     active.entries.forEach(function (entry) {
       var done = entry.sets.filter(function (s) { return s.done && s.reps > 0; });
       if (!done.length) return;
+      var working = done.filter(function (s) { return !s.warmup; });
 
       var prior = before[entry.exerciseId];
       var entryPrs = [];
-      if (prior) {
-        var e1rm = S.bestE1rm(done);
-        var weight = S.maxWeight(done);
-        var reps = done.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
+      if (prior && working.length) {
+        var e1rm = S.bestE1rm(working);
+        var weight = S.maxWeight(working);
+        var reps = working.reduce(function (max, s) { return Math.max(max, s.reps); }, 0);
         if (e1rm > prior.e1rm + 0.05) {
           entryPrs.push({ label: 'e1RM ' + S.formatWeight(e1rm), kind: 'e1rm' });
         }
@@ -423,25 +577,31 @@
         exerciseId: entry.exerciseId,
         name: entry.name,
         muscle: entry.muscle,
+        note: S.exerciseNote(entry.exerciseId),
         sets: done.map(function (s) {
-          return { weightKg: s.weightKg || 0, reps: s.reps, rir: s.rir };
+          return { weightKg: s.weightKg || 0, reps: s.reps, rir: s.rir, warmup: !!s.warmup };
         }),
         prs: entryPrs
       });
     });
 
-    if (!entries.length) {
-      UI.toast('Log at least one completed set first.', 'bad');
+    var totalSets = entries.reduce(function (sum, entry) {
+      return sum + entry.sets.filter(function (s) { return !s.warmup; }).length;
+    }, 0);
+    var totalVolume = entries.reduce(function (sum, entry) {
+      return sum + entry.sets.reduce(function (inner, s) {
+        return inner + (s.warmup ? 0 : s.weightKg * s.reps);
+      }, 0);
+    }, 0);
+
+    if (!totalSets) {
+      UI.toast('Log at least one completed working set first.', 'bad');
       return;
     }
 
     var started = new Date(active.startedAt);
     var now = new Date();
     var durationSec = isFinite(started.getTime()) ? Math.max(1, Math.min(86400, Math.round((now - started) / 1000))) : 0;
-    var totalSets = entries.reduce(function (sum, entry) { return sum + entry.sets.length; }, 0);
-    var totalVolume = entries.reduce(function (sum, entry) {
-      return sum + entry.sets.reduce(function (inner, s) { return inner + s.weightKg * s.reps; }, 0);
-    }, 0);
     var log = {
       id: S.uid('log'),
       date: now.toISOString(),
@@ -458,17 +618,17 @@
 
     var progressions = [];
     active.entries.forEach(function (entry) {
-      var done = entry.sets.filter(function (s) { return s.done && s.reps > 0; });
-      if (!done.length) return;
-      var target = entry.targetSets || done.length;
-      var top = done.length >= target && done.every(function (s) {
+      var working = entry.sets.filter(function (s) { return s.done && s.reps > 0 && !s.warmup; });
+      if (!working.length) return;
+      var target = entry.targetSets || working.length;
+      var top = working.length >= target && working.every(function (s) {
         return s.reps >= entry.repMax && s.rir >= entry.rir;
       });
-      var best = S.maxWeight(done);
+      var best = S.maxWeight(working);
       if (top && best > 0) {
         progressions.push({
           name: entry.name,
-          text: 'Increase to ' + S.formatWeight(best + S.incrementKg(entry.exerciseId)) + ' next session. All ' + done.length + ' working sets reached ' + entry.repMax + ' reps at RIR ' + entry.rir + '+.'
+          text: 'Increase to ' + S.formatWeight(best + S.incrementKg(entry.exerciseId)) + ' next session. All ' + working.length + ' working sets reached ' + entry.repMax + ' reps at RIR ' + entry.rir + '+.'
         });
       } else if (top) {
         progressions.push({
@@ -493,10 +653,13 @@
   function finish() {
     var active = S.get().activeSession;
     if (!active) return;
-    var done = active.entries.reduce(function (sum, e) { return sum + e.sets.filter(function (s) { return s.done; }).length; }, 0);
-    if (!done) { UI.toast('Log at least one completed set first.', 'bad'); return; }
+    var done = active.entries.reduce(function (sum, e) {
+      return sum + e.sets.filter(function (s) { return s.done && !s.warmup; }).length;
+    }, 0);
+    if (!done) { UI.toast('Log at least one completed working set first.', 'bad'); return; }
     var incomplete = active.entries.some(function (e) {
-      return e.sets.filter(function (s) { return s.done; }).length < (e.targetSets || e.sets.length);
+      var workingDone = e.sets.filter(function (s) { return s.done && !s.warmup; }).length;
+      return workingDone < (e.targetSets || e.sets.length);
     });
     if (incomplete) {
       UI.confirm({
@@ -512,12 +675,13 @@
 
   function showSummary(log, prs, progressions, durationSec) {
     var grouped = groupPrs(prs);
-    var body = '<div class="session-summary-hero"><div class="big">' + log.totalSets + ' sets</div><div class="muted">logged · ' + esc(S.formatVolume(log.totalVolume)) + ' total volume</div></div>' +
+    var body = '<div class="session-summary-hero"><div class="big">' + log.totalSets + ' working sets</div><div class="muted">logged · ' + esc(S.formatVolume(log.totalVolume)) + ' total volume</div></div>' +
       '<div class="summary-stats">' +
-        '<div class="summary-stat"><div class="label">Total sets</div><div class="value">' + log.totalSets + '</div></div>' +
-        '<div class="summary-stat"><div class="label">Total volume</div><div class="value">' + esc(S.formatVolume(log.totalVolume)) + '</div></div>' +
+        '<div class="summary-stat"><div class="label">Working sets</div><div class="value">' + log.totalSets + '</div></div>' +
+        '<div class="summary-stat"><div class="label">Volume lifted</div><div class="value">' + esc(S.formatVolume(log.totalVolume)) + '</div></div>' +
         '<div class="summary-stat"><div class="label">Duration</div><div class="value">' + esc(UI.fmtDuration(durationSec)) + '</div></div>' +
       '</div>' +
+      '<p class="help" style="margin:-4px 0 14px">Warm-up sets are excluded from working volume, PRs and progression.</p>' +
       '<h4 style="font-size:.8125rem;font-weight:600;margin-bottom:8px">New personal records</h4>' +
       (grouped.length
         ? '<div class="pr-list">' + grouped.map(function (group) {
@@ -551,6 +715,13 @@
      Mount / unmount
      ------------------------------------------------------------------------ */
   function mounted() {
+    if (!plateListeners) {
+      window.addEventListener('scroll', closePlates, true);
+      window.addEventListener('resize', closePlates);
+      document.addEventListener('pointerdown', onPlatesPointerDown, true);
+      document.addEventListener('keydown', onPlatesKeydown);
+      plateListeners = true;
+    }
     if (elapsedInterval) clearInterval(elapsedInterval);
     elapsedInterval = setInterval(function () {
       var active = S.get().activeSession;
@@ -563,6 +734,14 @@
   }
 
   function unmount() {
+    closePlates();
+    if (plateListeners) {
+      window.removeEventListener('scroll', closePlates, true);
+      window.removeEventListener('resize', closePlates);
+      document.removeEventListener('pointerdown', onPlatesPointerDown, true);
+      document.removeEventListener('keydown', onPlatesKeydown);
+      plateListeners = false;
+    }
     if (elapsedInterval) { clearInterval(elapsedInterval); elapsedInterval = null; }
   }
 
@@ -571,7 +750,11 @@
     render: render,
     setField: setField,
     toggleSet: toggleSet,
+    toggleWarmup: toggleWarmup,
     addSet: addSet,
+    setNote: setNote,
+    togglePlates: togglePlates,
+    closePlates: closePlates,
     finish: finish,
     discard: discard,
     mounted: mounted,

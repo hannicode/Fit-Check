@@ -202,6 +202,42 @@
     });
   }
 
+  function logBodyweight() {
+    var weightEl = document.getElementById('bw-weight');
+    var dateEl = document.getElementById('bw-date');
+    if (!weightEl) return;
+    var display = S.num(weightEl.value, 0);
+    if (!display) {
+      UI.toast('Enter a bodyweight first.', 'bad');
+      weightEl.focus();
+      return;
+    }
+    var kg = S.toKg(display, S.get().settings.units);
+    if (kg < 25 || kg > 350) {
+      UI.toast('Enter a bodyweight between 25 and 350 kg (55–770 lb).', 'bad');
+      weightEl.focus();
+      return;
+    }
+    var entry = S.logBodyweight(dateEl && dateEl.value ? dateEl.value : null, kg);
+    if (!entry) { UI.toast('That check-in could not be saved.', 'bad'); return; }
+    refresh();
+    UI.toast('Bodyweight check-in saved.', 'good');
+  }
+
+  function deleteBodyweight(date) {
+    UI.confirm({
+      title: 'Delete this check-in?',
+      message: 'The bodyweight entry for ' + UI.fmtDate(date) + ' will be removed from the logbook.',
+      confirmLabel: 'Delete check-in',
+      danger: true,
+      onConfirm: function () {
+        S.deleteBodyweight(date);
+        refresh();
+        UI.toast('Check-in removed.');
+      }
+    });
+  }
+
   function handleAction(el, event) {
     var action = el.getAttribute('data-action');
     if (!action) return false;
@@ -282,11 +318,15 @@
       case 'finish-session': FC.session.finish(); return true;
       case 'discard-session': FC.session.discard(); return true;
       case 'toggle-set': FC.session.toggleSet(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10)); return true;
+      case 'toggle-warmup': FC.session.toggleWarmup(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10)); return true;
+      case 'toggle-plates': FC.session.togglePlates(el); return true;
       case 'add-set': FC.session.addSet(parseInt(el.getAttribute('data-entry'), 10)); return true;
 
       /* Progress & data */
       case 'view-log': UI.openLogDetails(el.getAttribute('data-log')); return true;
       case 'delete-log': deleteLog(el.getAttribute('data-log')); return true;
+      case 'log-bodyweight': logBodyweight(); return true;
+      case 'delete-bodyweight': deleteBodyweight(el.getAttribute('data-date')); return true;
       case 'export-data': exportData(); return true;
       case 'import-data': {
         var fileInput = document.getElementById('import-file');
@@ -319,6 +359,10 @@
       );
       return;
     }
+    if (target.matches('[data-exercise-note]')) {
+      FC.session.setNote(parseInt(target.getAttribute('data-entry'), 10), target.value);
+      return;
+    }
     if (target.matches('[data-wizard-input]')) {
       UI.wizardText(target.getAttribute('data-wizard-input'), target.value);
       return;
@@ -341,10 +385,25 @@
         target.getAttribute('data-session-field'),
         target.value
       );
+      return;
+    }
+    if (target.matches('[data-chart-exercise]')) {
+      S.setChartExercise(target.value);
+      refresh();
     }
   }
 
   function onDocumentKeydown(event) {
+    if (event.key === 'Enter' && event.target.id === 'bw-weight') {
+      event.preventDefault();
+      logBodyweight();
+      return;
+    }
+    if (event.key === 'Enter' && event.target.matches('input[data-exercise-note]')) {
+      event.preventDefault();
+      event.target.blur();
+      return;
+    }
     if (event.key === 'Enter' && event.target.matches('input[data-session-field]')) {
       event.preventDefault();
       var entry = event.target.getAttribute('data-entry');

@@ -162,7 +162,7 @@
           '<button class="btn btn-ghost btn-sm" type="button" data-action="import-data">' + icon('upload', 'icon-sm') + ' Import JSON</button>' +
           '<button class="btn btn-ghost btn-sm" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>' +
         '</div>' +
-        '<p class="help" style="margin-top:9px">' + state.workoutHistory.length + ' sessions · ' + S.totalSets() + ' sets · ' + esc(S.formatVolume(S.totalVolume())) + ' lifetime volume.</p>' +
+        '<p class="help" style="margin-top:9px">' + state.workoutHistory.length + ' sessions · ' + S.totalSets() + ' working sets · ' + esc(S.formatVolume(S.totalVolume())) + ' lifetime volume.</p>' +
       '</section>' +
       '<div class="settings-divider"></div>' +
       '<section class="danger-zone">' +
@@ -434,14 +434,23 @@
     var log = S.get().workoutHistory.filter(function (l) { return l.id === logId; })[0];
     if (!log) { UI.toast('Session not found.', 'bad'); return; }
     var entries = log.entries.map(function (entry) {
-      var rows = entry.sets.map(function (set, i) {
-        return '<tr><td class="num">' + (i + 1) + '</td><td class="num">' + (set.weightKg > 0 ? esc(S.formatWeight(set.weightKg)) : 'BW') + '</td><td class="num">' + set.reps + '</td><td class="num">' + set.rir + '</td></tr>';
+      var workingCount = entry.sets.filter(function (set) { return !set.warmup; }).length;
+      var workingOrdinal = 0;
+      var rows = entry.sets.map(function (set) {
+        var label;
+        if (set.warmup) {
+          label = 'W';
+        } else {
+          workingOrdinal += 1;
+          label = String(workingOrdinal).padStart(2, '0');
+        }
+        return '<tr' + (set.warmup ? ' class="is-warmup"' : '') + '><td class="num">' + label + '</td><td class="num">' + (set.weightKg > 0 ? esc(S.formatWeight(set.weightKg)) : 'BW') + '</td><td class="num">' + set.reps + '</td><td class="num">' + set.rir + '</td></tr>';
       }).join('');
       var prTags = (entry.prs || []).map(function (pr) { return '<span class="tag tag-good">' + esc(pr.label) + '</span>'; }).join('');
       return '<div style="margin-bottom:18px">' +
         '<div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:6px">' +
           '<div><div class="pr-name">' + esc(entry.name) + '</div><div class="pr-sub">' + esc(D.muscleName(entry.muscle)) + '</div></div>' +
-          (prTags ? '<span class="pr-badge">🏆 PR</span>' : '<span class="tag">' + entry.sets.length + ' sets</span>') +
+          (prTags ? '<span class="pr-badge">🏆 PR</span>' : '<span class="tag">' + workingCount + ' working sets</span>') +
         '</div>' +
         '<table class="data-table"><thead><tr><th>Set</th><th>Weight</th><th>Reps</th><th>RIR</th></tr></thead><tbody>' + rows + '</tbody></table>' +
         (prTags ? '<div class="logbook-prs">' + prTags + '</div>' : '') +
@@ -451,7 +460,7 @@
     var totalSets = log.totalSets != null ? log.totalSets : S.logSets(log);
     var totalVolume = log.totalVolume != null ? log.totalVolume : S.logVolume(log);
     var body = '<div class="summary-stats">' +
-        '<div class="summary-stat"><div class="label">Sets</div><div class="value">' + totalSets + '</div></div>' +
+        '<div class="summary-stat"><div class="label">Working sets</div><div class="value">' + totalSets + '</div></div>' +
         '<div class="summary-stat"><div class="label">Volume</div><div class="value">' + esc(S.formatVolume(totalVolume)) + '</div></div>' +
         '<div class="summary-stat"><div class="label">Duration</div><div class="value">' + esc(log.durationSec ? UI.fmtDuration(log.durationSec) : '—') + '</div></div>' +
       '</div>' +

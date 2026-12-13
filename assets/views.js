@@ -145,10 +145,25 @@
     var isActive = !!active;
     var displayDay = isActive ? activeDay : next;
     var doneSets = isActive ? active.entries.reduce(function (sum, entry) {
-      return sum + entry.sets.filter(function (set) { return set.done; }).length;
+      return sum + entry.sets.filter(function (set) { return set.done && !set.warmup; }).length;
     }, 0) : 0;
-    var activeTotal = isActive ? active.entries.reduce(function (sum, entry) { return sum + entry.sets.length; }, 0) : 0;
+    var activeTotal = isActive ? active.entries.reduce(function (sum, entry) {
+      return sum + entry.sets.filter(function (set) { return !set.warmup; }).length;
+    }, 0) : 0;
     var recent = S.sortedLogsDesc().slice(0, 3);
+
+    var weekMuscles = S.weeklyMuscleVolume();
+    var weekWorkingSets = weekLogs.reduce(function (sum, log) { return sum + S.logSets(log); }, 0);
+    var weekVolumeScale = Math.max(20, weekMuscles.reduce(function (max, row) { return Math.max(max, row.total); }, 0));
+    var weekVolumeRows = weekMuscles.map(function (row) {
+      var pct = Math.min(100, row.total / weekVolumeScale * 100);
+      return '<div class="week-vol-row">' +
+        '<span class="week-vol-name">' + esc(D.muscleName(row.id)) + '</span>' +
+        '<div class="vol-track week-vol-track"><span class="vol-fill" style="width:' + pct + '%"></span></div>' +
+        '<span class="week-vol-value mono">' + UI.fmtSets(row.total) + '</span>' +
+        '<span class="zone-dot z-' + row.zone.id + '" aria-hidden="true"></span>' +
+      '</div>';
+    }).join('');
 
     var dayPreview = '';
     if (displayDay) {
@@ -173,7 +188,7 @@
     var recentMarkup = recent.length ? recent.map(function (log) {
       return '<div class="recent-row">' +
         '<div><div class="recent-name">' + esc(log.dayName) + '</div><div class="recent-meta">' + esc(UI.fmtDate(log.date)) + '</div></div>' +
-        '<div class="recent-stats">' + S.logSets(log) + ' sets<br>' + esc(S.formatVolume(S.logVolume(log))) + '</div>' +
+        '<div class="recent-stats">' + S.logSets(log) + ' working sets<br>' + esc(S.formatVolume(S.logVolume(log))) + '</div>' +
       '</div>';
     }).join('') : '<p class="help" style="padding:4px 0">No sessions logged yet. The telemetry starts with your first set.</p>';
 
@@ -198,6 +213,21 @@
         '<div class="stat-cell"><div class="stat-label">Estimated 1RM PRs</div><div class="stat-value">' + prs.length + ' <small>lifts</small></div></div>',
         '<div class="stat-cell"><div class="stat-label">Weekly streak</div><div class="stat-value">' + streak + ' <small>wk</small></div></div>',
       '</div>',
+
+      '<details class="week-volume-strip" open>',
+        '<summary class="week-volume-summary">',
+          '<span class="week-vol-title">' + icon('chart', 'icon-sm') + ' This week\'s completed volume</span>',
+          '<span class="week-vol-total mono">' + UI.fmtSets(weekWorkingSets) + ' working sets</span>',
+          '<span class="week-vol-hint">' + (weekLogs.length ? weekLogs.length + ' session' + (weekLogs.length === 1 ? '' : 's') : 'No sessions yet') + '</span>',
+          '<span class="logbook-caret" aria-hidden="true">' + icon('right', 'icon-sm') + '</span>',
+        '</summary>',
+        '<div class="week-volume-body">',
+          (weekWorkingSets > 0
+            ? '<div class="week-volume-grid">' + weekVolumeRows + '</div>' +
+              '<div class="zone-key"><span><i class="z-low"></i>Below target</span><span><i class="z-target"></i>In range</span><span><i class="z-high"></i>Above range</span></div>'
+            : '<p class="help" style="margin:4px 0 0">Complete a session and every working set lands here, grouped by muscle. Warm-ups do not count.</p>'),
+        '</div>',
+      '</details>',
 
       '<div class="dash-grid" style="margin-top:18px">',
         '<div class="dash-main">',
@@ -347,6 +377,91 @@
   /* ------------------------------------------------------------------------
      Logbook
      ------------------------------------------------------------------------ */
+  function formatAxisValue(n) {
+    var rounded = Math.round(n * 10) / 10;
+    return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  }
+
+  function lineChartMarkup(points, options) {
+    var opts = options || {};
+    var width = opts.width || 640;
+    var height = opts.height || 220;
+    var pad = { left: 46, right: 16, top: 16, bottom: 30 };
+    if (!points.length) {
+      return '<div class="chart-empty">' + esc(opts.empty || 'No data points yet.') + '</div>';
+    }
+
+    var values = points.map(function (p) { return p.value; });
+    var min = Math.min.apply(null, values);
+    var max = Math.max.apply(null, values);
+    if (max - min < (opts.minRange || 1)) {
+      var mid = (max + min) / 2;
+      min = mid - (opts.minRange || 1) / 2;
+      max = mid + (opts.minRange || 1) / 2;
+    } else {
+      var margin = (max - min) * 0.16;
+      min -= margin;
+      max += margin;
+    }
+    if (min < 0) min = 0;
+
+    var innerW = width - pad.left - pad.right;
+    var innerH = height - pad.top - pad.bottom;
+    var span = max - min || 1;
+
+    function xAt(i) {
+      return points.length === 1 ? pad.left + innerW / 2 : pad.left + (i / (points.length - 1)) * innerW;
+    }
+    function yAt(value) {
+      return pad.top + (1 - (value - min) / span) * innerH;
+    }
+
+    var grid = '';
+    var ticks = 3;
+    for (var i = 0; i <= ticks; i += 1) {
+      var val = min + span * (i / ticks);
+      var y = yAt(val);
+      grid += '<line class="chart-grid-line" x1="' + pad.left + '" y1="' + y.toFixed(1) + '" x2="' + (width - pad.right) + '" y2="' + y.toFixed(1) + '"></line>' +
+        '<text class="chart-axis-label" x="' + (pad.left - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + formatAxisValue(val) + '</text>';
+    }
+
+    var coords = points.map(function (p, index) { return { x: xAt(index), y: yAt(p.value) }; });
+    var linePath = coords.map(function (c, index) { return (index ? 'L' : 'M') + c.x.toFixed(1) + ' ' + c.y.toFixed(1); }).join(' ');
+    var areaPath = linePath + ' L' + coords[coords.length - 1].x.toFixed(1) + ' ' + (height - pad.bottom) + ' L' + coords[0].x.toFixed(1) + ' ' + (height - pad.bottom) + ' Z';
+
+    var dots = points.map(function (p, index) {
+      var c = coords[index];
+      return '<circle class="chart-dot" cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="3.5">' +
+        '<title>' + esc((p.label || '') + ': ' + (p.display || formatAxisValue(p.value)) + ' ' + (opts.unit || '')) + '</title></circle>';
+    }).join('');
+
+    var xLabels = '';
+    if (points.length === 1) {
+      xLabels = '<text class="chart-axis-label" x="' + (pad.left + innerW / 2).toFixed(1) + '" y="' + (height - 8) + '" text-anchor="middle">' + esc(points[0].axisLabel || points[0].label || '') + '</text>';
+    } else {
+      var labelIndexes = points.length === 2 ? [0, 1] : [0, Math.floor((points.length - 1) / 2), points.length - 1];
+      labelIndexes.forEach(function (idx, position) {
+        var anchor = position === 0 ? 'start' : position === labelIndexes.length - 1 ? 'end' : 'middle';
+        var x = coords[idx].x;
+        if (position === 0) x = pad.left;
+        if (position === labelIndexes.length - 1) x = width - pad.right;
+        xLabels += '<text class="chart-axis-label" x="' + x.toFixed(1) + '" y="' + (height - 8) + '" text-anchor="' + anchor + '">' + esc(points[idx].axisLabel || points[idx].label || '') + '</text>';
+      });
+    }
+
+    return '<svg class="line-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + esc(opts.ariaLabel || 'Line chart') + '">' +
+      '<defs><linearGradient id="' + esc(opts.gradientId || 'chart-fill') + '" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22"></stop>' +
+        '<stop offset="100%" stop-color="var(--accent)" stop-opacity="0"></stop>' +
+      '</linearGradient></defs>' +
+      grid +
+      '<path class="chart-area" d="' + areaPath + '" fill="url(#' + esc(opts.gradientId || 'chart-fill') + ')"></path>' +
+      '<path class="chart-line" d="' + linePath + '"></path>' +
+      dots +
+      xLabels +
+    '</svg>';
+  }
+
   function renderLogbook() {
     var state = S.get();
     var logs = S.sortedLogsDesc();
@@ -355,6 +470,46 @@
     var total = S.totalVolume();
     var totalDisplay = units === 'lb' ? total * 2.2046226218 : total;
     var next = S.nextDay(state.program);
+
+    var tracked = S.trackedExercises();
+    var chartId = state.settings.chartExerciseId;
+    var chartExercise = tracked.filter(function (t) { return t.id === chartId; })[0];
+    if (!chartExercise && tracked.length) {
+      chartExercise = tracked[0];
+      chartId = chartExercise.id;
+    }
+    var strengthSeries = chartId ? S.exerciseStrengthSeries(chartId) : [];
+    var unitLabel = units === 'lb' ? 'lb' : 'kg';
+
+    function pointFor(item, key) {
+      var value = units === 'lb' ? item[key] * 2.2046226218 : item[key];
+      value = Math.round(value * 10) / 10;
+      return {
+        value: value,
+        label: UI.fmtDateShort(item.date),
+        axisLabel: UI.fmtDateShort(item.date),
+        display: formatAxisValue(value)
+      };
+    }
+
+    var e1rmPoints = strengthSeries.map(function (item) { return pointFor(item, 'e1rm'); });
+    var topWeightPoints = strengthSeries.map(function (item) { return pointFor(item, 'topWeight'); });
+
+    var bwSeries = S.bodyweightSeries();
+    var latestBw = S.latestBodyweight();
+    var previousBw = bwSeries.length > 1 ? bwSeries[bwSeries.length - 2] : null;
+    var bwPoints = bwSeries.map(function (item) {
+      var value = units === 'lb' ? item.kg * 2.2046226218 : item.kg;
+      value = Math.round(value * 10) / 10;
+      return {
+        value: value,
+        label: UI.fmtDateShort(item.date),
+        axisLabel: UI.fmtDateShort(item.date),
+        display: formatAxisValue(value)
+      };
+    });
+    var bwDelta = latestBw && previousBw ? latestBw.kg - previousBw.kg : null;
+    var todayKey = S.dateKey(new Date());
 
     function volumeOf(log) {
       return log.totalVolume != null ? log.totalVolume : S.logVolume(log);
@@ -367,9 +522,18 @@
     var entries = logs.length ? logs.map(function (log) {
       var logPrCount = (log.prs || []).length;
       var exerciseMarkup = log.entries.map(function (entry) {
-        var rows = entry.sets.map(function (set, index) {
-          return '<tr>' +
-            '<td class="num">' + (index + 1) + '</td>' +
+        var workingCount = entry.sets.filter(function (set) { return !set.warmup; }).length;
+        var workingOrdinal = 0;
+        var rows = entry.sets.map(function (set) {
+          var label;
+          if (set.warmup) {
+            label = 'W';
+          } else {
+            workingOrdinal += 1;
+            label = String(workingOrdinal).padStart(2, '0');
+          }
+          return '<tr' + (set.warmup ? ' class="is-warmup"' : '') + '>' +
+            '<td class="num">' + label + '</td>' +
             '<td class="num">' + (set.weightKg > 0 ? esc(S.formatWeight(set.weightKg, units)) : 'BW') + '</td>' +
             '<td class="num">' + set.reps + '</td>' +
             '<td class="num">' + set.rir + '</td>' +
@@ -378,7 +542,7 @@
         var entryPrs = entry.prs || [];
         return '<div class="logbook-ex">' +
           '<div class="logbook-ex-head">' +
-            '<div><div class="pr-name">' + esc(entry.name) + '</div><div class="pr-sub">' + esc(D.muscleName(entry.muscle)) + ' · ' + entry.sets.length + ' sets</div></div>' +
+            '<div><div class="pr-name">' + esc(entry.name) + '</div><div class="pr-sub">' + esc(D.muscleName(entry.muscle)) + ' · ' + workingCount + ' working sets' + (entry.sets.length > workingCount ? ' + ' + (entry.sets.length - workingCount) + ' warm-up' : '') + '</div></div>' +
             (entryPrs.length ? '<span class="pr-badge">🏆 ' + entryPrs.length + ' PR' + (entryPrs.length > 1 ? 's' : '') + '</span>' : '') +
           '</div>' +
           '<div class="table-scroll"><table class="data-table logbook-table"><thead><tr><th>Set</th><th>Weight</th><th>Reps</th><th>RIR</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
@@ -397,7 +561,7 @@
         '<summary class="logbook-summary">' +
           '<span class="logbook-date">' + esc(UI.fmtDate(log.date)) + '</span>' +
           '<span class="logbook-day">' + esc(log.dayName) + '</span>' +
-          '<span class="logbook-meta">' + setsOf(log) + ' sets · ' + esc(S.formatVolume(volumeOf(log))) + (log.durationSec ? ' · ' + esc(UI.fmtDuration(log.durationSec)) : '') + (logPrCount ? ' · <span class="pr-inline">🏆 ' + logPrCount + ' PR' + (logPrCount > 1 ? 's' : '') + '</span>' : '') + '</span>' +
+          '<span class="logbook-meta">' + setsOf(log) + ' working sets · ' + esc(S.formatVolume(volumeOf(log))) + (log.durationSec ? ' · ' + esc(UI.fmtDuration(log.durationSec)) : '') + (logPrCount ? ' · <span class="pr-inline">🏆 ' + logPrCount + ' PR' + (logPrCount > 1 ? 's' : '') + '</span>' : '') + '</span>' +
           '<span class="logbook-caret" aria-hidden="true">' + icon('right', 'icon-sm') + '</span>' +
         '</summary>' +
         '<div class="logbook-body">' +
@@ -409,6 +573,88 @@
         '</div>' +
       '</details>';
     }).join('') : '<div class="empty-state"><strong>The logbook is empty.</strong><br>Complete a session and every set, PR and volume total will land here.</div>';
+
+    var exerciseSelectMarkup = tracked.length
+      ? '<select class="chart-select" data-chart-exercise aria-label="Choose an exercise to chart">' +
+          tracked.map(function (t) {
+            return '<option value="' + esc(t.id) + '"' + (t.id === chartId ? ' selected' : '') + '>' + esc(t.name) + ' · ' + t.sessions + ' session' + (t.sessions === 1 ? '' : 's') + '</option>';
+          }).join('') +
+        '</select>'
+      : '<span class="tag">No lifts tracked yet</span>';
+
+    var latestE1rm = e1rmPoints.length ? e1rmPoints[e1rmPoints.length - 1] : null;
+    var latestTop = topWeightPoints.length ? topWeightPoints[topWeightPoints.length - 1] : null;
+
+    var strengthCard = '<section class="card card-pad logbook-chart-card">' +
+      '<div class="card-head">' +
+        '<div><div class="card-kicker">Strength trace</div><h2 class="card-title">Estimated 1RM &amp; top weight</h2><p class="help" style="margin-top:2px">Working sets only. e1RM = weight × (1 + reps ÷ 30).</p></div>' +
+        '<span class="tag">' + unitLabel + '</span>' +
+      '</div>' +
+      '<div class="chart-select-row">' + exerciseSelectMarkup + '</div>' +
+      '<div class="chart-grid">' +
+        '<div class="chart-panel">' +
+          '<div class="chart-panel-head"><span>Estimated 1RM</span><span class="mono">' + (latestE1rm ? esc(latestE1rm.display) + ' ' + unitLabel : '—') + '</span></div>' +
+          lineChartMarkup(e1rmPoints, {
+            gradientId: 'e1rm-fill',
+            unit: unitLabel,
+            ariaLabel: 'Estimated one-rep max over time' + (chartExercise ? ' for ' + chartExercise.name : ''),
+            empty: 'Finish a session with this lift to draw the e1RM trace.'
+          }) +
+        '</div>' +
+        '<div class="chart-panel">' +
+          '<div class="chart-panel-head"><span>Top working weight</span><span class="mono">' + (latestTop ? esc(latestTop.display) + ' ' + unitLabel : '—') + '</span></div>' +
+          lineChartMarkup(topWeightPoints, {
+            gradientId: 'top-fill',
+            unit: unitLabel,
+            minRange: units === 'lb' ? 10 : 5,
+            ariaLabel: 'Top working weight over time' + (chartExercise ? ' for ' + chartExercise.name : ''),
+            empty: 'Finish a session with this lift to draw the load trace.'
+          }) +
+        '</div>' +
+      '</div>' +
+    '</section>';
+
+    var bwDeltaMarkup = '—';
+    if (bwDelta != null) {
+      var deltaDisplay = units === 'lb' ? bwDelta * 2.2046226218 : bwDelta;
+      var deltaRounded = Math.round(deltaDisplay * 10) / 10;
+      bwDeltaMarkup = (deltaRounded > 0 ? '+' : '') + formatAxisValue(deltaRounded) + ' ' + unitLabel;
+    }
+
+    var bwRows = bwSeries.slice().reverse().map(function (entry) {
+      return '<div class="bw-row">' +
+        '<span class="bw-row-date">' + esc(UI.fmtDate(entry.date)) + '</span>' +
+        '<span class="bw-row-value mono">' + esc(S.formatWeight(entry.kg, units)) + '</span>' +
+        '<button class="icon-btn square subtle danger" type="button" data-action="delete-bodyweight" data-date="' + esc(entry.date) + '" aria-label="Delete bodyweight check-in from ' + esc(UI.fmtDate(entry.date)) + '">' + icon('trash', 'icon-sm') + '</button>' +
+      '</div>';
+    }).join('');
+
+    var bodyweightCard = '<section class="card card-pad bodyweight-card">' +
+      '<div class="card-head">' +
+        '<div><div class="card-kicker">Bodyweight log</div><h2 class="card-title">Weekly check-ins</h2><p class="help" style="margin-top:2px">Same time of day, same conditions, once a week.</p></div>' +
+        '<span class="tag ' + (latestBw ? 'tag-good' : '') + '">' + (latestBw ? 'Latest ' + esc(S.formatWeight(latestBw.kg, units)) : 'No entries') + '</span>' +
+      '</div>' +
+      '<div class="bw-form">' +
+        '<label class="bw-field"><span>Date</span><input id="bw-date" type="date" value="' + todayKey + '"></label>' +
+        '<label class="bw-field"><span>Weight (' + unitLabel + ')</span><input id="bw-weight" type="number" inputmode="decimal" min="0" step="0.1" placeholder="' + (units === 'lb' ? '180' : '82') + '"></label>' +
+        '<button class="btn btn-primary" type="button" data-action="log-bodyweight">' + icon('plus', 'icon-sm') + ' Log check-in</button>' +
+      '</div>' +
+      (latestBw
+        ? '<div class="bw-latest"><div><span class="stat-label">Latest</span><span class="bw-latest-value">' + esc(S.formatWeight(latestBw.kg, units)) + '</span></div>' +
+          '<div><span class="stat-label">Change</span><span class="bw-latest-change ' + (bwDelta > 0 ? 'is-up' : bwDelta < 0 ? 'is-down' : '') + '">' + bwDeltaMarkup + '</span></div>' +
+          '<span class="bw-latest-date">' + esc(UI.fmtDate(latestBw.date)) + '</span></div>'
+        : '<p class="help" style="margin:2px 0 10px">Add your first check-in to start the trend line.</p>') +
+      lineChartMarkup(bwPoints, {
+        gradientId: 'bw-fill',
+        unit: unitLabel,
+        width: 420,
+        height: 190,
+        minRange: units === 'lb' ? 5 : 2.5,
+        ariaLabel: 'Bodyweight over time',
+        empty: 'The bodyweight trace appears after your first check-in.'
+      }) +
+      (bwRows ? '<div class="bw-history">' + bwRows + '</div>' : '') +
+    '</section>';
 
     return [
       '<div class="page-head">',
@@ -429,6 +675,11 @@
         '<div class="stat-cell"><div class="stat-label">Working sets</div><div class="stat-value">' + S.totalSets() + '</div></div>',
         '<div class="stat-cell"><div class="stat-label">Volume lifted</div><div class="stat-value">' + UI.compactNumber(totalDisplay) + ' <small>' + (units === 'lb' ? 'lb' : 'kg') + '</small></div></div>',
         '<div class="stat-cell"><div class="stat-label">Estimated 1RM PRs</div><div class="stat-value">' + prs.filter(function (p) { return p.bestE1rm > 0; }).length + ' <small>lifts</small></div></div>',
+      '</div>',
+
+      '<div class="logbook-analytics">',
+        strengthCard,
+        bodyweightCard,
       '</div>',
 
       '<section class="card card-pad logbook-card" style="margin-top:18px">',
@@ -467,7 +718,7 @@
     var historyRows = logs.length ? logs.map(function (log) {
       return '<div class="history-row">' +
         '<div><div class="history-date">' + esc(UI.fmtDate(log.date)) + '</div><div class="history-title">' + esc(log.dayName) + '</div></div>' +
-        '<div class="history-metrics">' + S.logSets(log) + ' sets<br>' + esc(S.formatVolume(S.logVolume(log))) + (log.durationSec ? '<br>' + UI.fmtDuration(log.durationSec) : '') + '</div>' +
+        '<div class="history-metrics">' + S.logSets(log) + ' working sets<br>' + esc(S.formatVolume(S.logVolume(log))) + (log.durationSec ? '<br>' + UI.fmtDuration(log.durationSec) : '') + '</div>' +
         '<button class="icon-btn square subtle" type="button" data-action="view-log" data-log="' + esc(log.id) + '" aria-label="View ' + esc(log.dayName) + ' session details">' + icon('arrow') + '</button>' +
       '</div>';
     }).join('') : '<div class="empty-state" style="margin-top:4px"><strong>No sessions yet.</strong><br>Start today\'s workout from the dashboard. History, volume and PRs will collect here.</div>';
