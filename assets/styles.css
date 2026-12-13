@@ -8,7 +8,7 @@
   --font-serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
 
-  --shell: 1180px;
+  --shell: 1360px;
   --gutter: 28px;
   --header-h: 72px;
   --radius: 10px;
@@ -2844,16 +2844,112 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
    Logbook analytics: strength & bodyweight charts
    -------------------------------------------------------------------------- */
 
-.logbook-analytics {
+.logbook-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(300px, 0.85fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 0.85fr);
   gap: 18px;
   margin-top: 18px;
   align-items: start;
 }
 
+.logbook-main,
+.logbook-side { min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+
 .logbook-chart-card,
 .bodyweight-card { min-width: 0; }
+
+/* Logbook session search / day filter */
+.logbook-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 16px;
+}
+
+.logbook-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.logbook-search .icon {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.logbook-search input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px 9px 32px;
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+
+.logbook-search input::placeholder { color: var(--faint); }
+.logbook-search input:hover { border-color: var(--line-strong); }
+.logbook-search input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.filter-select {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--input-bg);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+
+.filter-select:hover { border-color: var(--line-strong); }
+.filter-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.logbook-empty-filter {
+  margin-top: 8px;
+  padding: 26px 20px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.logbook-empty-filter strong { color: var(--ink-2); }
+
+/* Progress PR filters */
+.pr-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+
+.filter-pill {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-family: var(--font-mono);
+  font-size: 0.5625rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 140ms var(--ease), background 140ms var(--ease), color 140ms var(--ease);
+}
+
+.filter-pill:hover { border-color: var(--line-strong); color: var(--ink); }
+.filter-pill.is-active { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+
+.pr-table th, .pr-table td { padding-left: 0; padding-right: 10px; }
+.pr-table th:last-child, .pr-table td:last-child { padding-right: 0; }
+.pr-table td { font-size: 0.75rem; }
+.pr-filter-empty td { padding: 18px 0 4px; }
 
 .chart-select-row { margin: 12px 0 14px; }
 
@@ -2997,7 +3093,7 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
   .dash-grid { grid-template-columns: minmax(0, 1fr) 300px; }
   .program-grid { grid-template-columns: minmax(0, 1fr) 310px; }
   .progress-grid { grid-template-columns: 1fr; }
-  .logbook-analytics { grid-template-columns: 1fr; }
+  .logbook-layout { grid-template-columns: 1fr; }
   .session-grid { grid-template-columns: minmax(0, 1fr) 290px; }
   .feature p { max-width: none; }
 }
@@ -3104,6 +3200,10 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
   .toast-region { bottom: 16px; right: 12px; }
   .toast-region:empty { display: none; }
   .logbook-card { padding: 14px; }
+  .logbook-filters { flex-direction: column; }
+  .logbook-search { flex-basis: auto; }
+  .filter-select { width: 100%; }
+  .filter-pill { padding: 4px 9px; }
   .week-volume-summary { grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; padding: 12px 14px; }
   .week-vol-hint { display: none; }
   .week-volume-body { padding: 12px 14px 14px; }

@@ -15,10 +15,10 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 - **Plate calculator** — a small per-set popover on barbell movements shows the exact plates needed per side in your current units.
 - **Double progression** — when every working set reaches the top of its rep range at or above the target RIR, the next session shows an increase-weight cue (+2.5 kg compound / +1.25 kg isolation by default).
 - **Complete & save** — timestamped session snapshots with total working sets, total volume and new PRs, stored in the local workout history.
-- **Logbook** — a chronological archive of every completed session. Expand any entry to inspect every set, see per-exercise PRs, or delete an accidental log. A strength trace charts estimated 1RM and top working weight over time for any tracked lift.
+- **Logbook** — a focused training diary. Search or filter the chronological archive by workout day or exercise, expand any entry to inspect every set, see per-exercise PRs, or delete an accidental log. Weekly bodyweight check-ins with a trend line sit alongside it in the sidebar.
 - **Bodyweight check-ins** — log a weekly bodyweight entry and watch the trend line update; entries can be deleted individually.
 - **Weekly completed volume** — a collapsible dashboard strip tallies this week's finished working sets per muscle group, using the same primary-1 / secondary-0.5 weighting as the program audit.
-- **Progress** — estimated 1RM personal records, weekly volume trace and JSON export/import.
+- **Progress** — all performance analytics in one place: estimated 1RM and top working weight per lift, the 8-week volume trace, and filterable personal records showing both heaviest set and best e1RM. JSON backup and restore live at the bottom.
 - **Four themes** — Obsidian Telemetry, Chalk & Slate, Warm Sand and Cobalt Lab. Theme and kg/lbs preference persist locally.
 
 ## Run locally
@@ -40,7 +40,7 @@ Then visit `http://localhost:8000`.
 
 ## Data and privacy
 
-Everything is stored in `localStorage` under `fitcheck.state.v1`: program, session history, exercise cues, bodyweight check-ins and settings. There is no backend, analytics or network sync. Browser storage can be cleared at any time, so use **Progress → Export** to keep a JSON backup.
+Everything is stored in `localStorage` under `fitcheck.state.v1`: program, session history, exercise cues, bodyweight check-ins and settings. There is no backend, analytics or network sync. Browser storage can be cleared at any time, so use **Progress → Backup & restore** to keep a JSON backup.
 
 Weights are stored internally in kilograms; the interface converts to pounds when selected. Estimated 1RM uses the Epley formula.
 

@@ -466,34 +466,7 @@
     var state = S.get();
     var logs = S.sortedLogsDesc();
     var units = state.settings.units;
-    var prs = S.computePRs();
-    var total = S.totalVolume();
-    var totalDisplay = units === 'lb' ? total * 2.2046226218 : total;
-    var next = S.nextDay(state.program);
-
-    var tracked = S.trackedExercises();
-    var chartId = state.settings.chartExerciseId;
-    var chartExercise = tracked.filter(function (t) { return t.id === chartId; })[0];
-    if (!chartExercise && tracked.length) {
-      chartExercise = tracked[0];
-      chartId = chartExercise.id;
-    }
-    var strengthSeries = chartId ? S.exerciseStrengthSeries(chartId) : [];
     var unitLabel = units === 'lb' ? 'lb' : 'kg';
-
-    function pointFor(item, key) {
-      var value = units === 'lb' ? item[key] * 2.2046226218 : item[key];
-      value = Math.round(value * 10) / 10;
-      return {
-        value: value,
-        label: UI.fmtDateShort(item.date),
-        axisLabel: UI.fmtDateShort(item.date),
-        display: formatAxisValue(value)
-      };
-    }
-
-    var e1rmPoints = strengthSeries.map(function (item) { return pointFor(item, 'e1rm'); });
-    var topWeightPoints = strengthSeries.map(function (item) { return pointFor(item, 'topWeight'); });
 
     var bwSeries = S.bodyweightSeries();
     var latestBw = S.latestBodyweight();
@@ -519,9 +492,21 @@
       return log.totalSets != null ? log.totalSets : S.logSets(log);
     }
 
+    var dayNames = [];
+    logs.forEach(function (log) {
+      if (dayNames.indexOf(log.dayName) === -1) dayNames.push(log.dayName);
+    });
+
+    var dayOptions = dayNames.map(function (name) {
+      return '<option value="' + esc(name) + '">' + esc(name) + '</option>';
+    }).join('');
+
     var entries = logs.length ? logs.map(function (log) {
       var logPrCount = (log.prs || []).length;
+      var searchParts = [log.dayName, UI.fmtDate(log.date)];
       var exerciseMarkup = log.entries.map(function (entry) {
+        searchParts.push(entry.name);
+        if (entry.note) searchParts.push(entry.note);
         var workingCount = entry.sets.filter(function (set) { return !set.warmup; }).length;
         var workingOrdinal = 0;
         var rows = entry.sets.map(function (set) {
@@ -557,7 +542,7 @@
         ? started.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
         : '—';
 
-      return '<details class="logbook-entry">' +
+      return '<details class="logbook-entry" data-log-day="' + esc(log.dayName) + '" data-log-search="' + esc(searchParts.join(' ').toLowerCase()) + '">' +
         '<summary class="logbook-summary">' +
           '<span class="logbook-date">' + esc(UI.fmtDate(log.date)) + '</span>' +
           '<span class="logbook-day">' + esc(log.dayName) + '</span>' +
@@ -572,47 +557,22 @@
           exerciseMarkup +
         '</div>' +
       '</details>';
-    }).join('') : '<div class="empty-state"><strong>The logbook is empty.</strong><br>Complete a session and every set, PR and volume total will land here.</div>';
+    }).join('') : '';
 
-    var exerciseSelectMarkup = tracked.length
-      ? '<select class="chart-select" data-chart-exercise aria-label="Choose an exercise to chart">' +
-          tracked.map(function (t) {
-            return '<option value="' + esc(t.id) + '"' + (t.id === chartId ? ' selected' : '') + '>' + esc(t.name) + ' · ' + t.sessions + ' session' + (t.sessions === 1 ? '' : 's') + '</option>';
-          }).join('') +
-        '</select>'
-      : '<span class="tag">No lifts tracked yet</span>';
+    var historyEmpty = logs.length
+      ? '<div class="logbook-empty-filter" data-logbook-empty hidden><strong>No sessions match that filter.</strong><br>Try a different day or exercise name.</div>'
+      : '<div class="empty-state"><strong>The logbook is empty.</strong><br>Complete a session and every set, PR and volume total will land here.</div>';
 
-    var latestE1rm = e1rmPoints.length ? e1rmPoints[e1rmPoints.length - 1] : null;
-    var latestTop = topWeightPoints.length ? topWeightPoints[topWeightPoints.length - 1] : null;
-
-    var strengthCard = '<section class="card card-pad logbook-chart-card">' +
-      '<div class="card-head">' +
-        '<div><div class="card-kicker">Strength trace</div><h2 class="card-title">Estimated 1RM &amp; top weight</h2><p class="help" style="margin-top:2px">Working sets only. e1RM = weight × (1 + reps ÷ 30).</p></div>' +
-        '<span class="tag">' + unitLabel + '</span>' +
-      '</div>' +
-      '<div class="chart-select-row">' + exerciseSelectMarkup + '</div>' +
-      '<div class="chart-grid">' +
-        '<div class="chart-panel">' +
-          '<div class="chart-panel-head"><span>Estimated 1RM</span><span class="mono">' + (latestE1rm ? esc(latestE1rm.display) + ' ' + unitLabel : '—') + '</span></div>' +
-          lineChartMarkup(e1rmPoints, {
-            gradientId: 'e1rm-fill',
-            unit: unitLabel,
-            ariaLabel: 'Estimated one-rep max over time' + (chartExercise ? ' for ' + chartExercise.name : ''),
-            empty: 'Finish a session with this lift to draw the e1RM trace.'
-          }) +
-        '</div>' +
-        '<div class="chart-panel">' +
-          '<div class="chart-panel-head"><span>Top working weight</span><span class="mono">' + (latestTop ? esc(latestTop.display) + ' ' + unitLabel : '—') + '</span></div>' +
-          lineChartMarkup(topWeightPoints, {
-            gradientId: 'top-fill',
-            unit: unitLabel,
-            minRange: units === 'lb' ? 10 : 5,
-            ariaLabel: 'Top working weight over time' + (chartExercise ? ' for ' + chartExercise.name : ''),
-            empty: 'Finish a session with this lift to draw the load trace.'
-          }) +
-        '</div>' +
-      '</div>' +
-    '</section>';
+    var logFilters = logs.length
+      ? '<div class="logbook-filters">' +
+          '<label class="logbook-search">' + icon('search', 'icon-sm') +
+            '<input id="logbook-search" type="search" data-logbook-search placeholder="Filter by day or exercise…" autocomplete="off" aria-label="Filter sessions by workout day or exercise">' +
+          '</label>' +
+          (dayNames.length > 1
+            ? '<select class="filter-select" data-logbook-day aria-label="Filter sessions by workout day"><option value="">All days</option>' + dayOptions + '</select>'
+            : '') +
+        '</div>'
+      : '';
 
     var bwDeltaMarkup = '—';
     if (bwDelta != null) {
@@ -659,36 +619,28 @@
     return [
       '<div class="page-head">',
         '<div>',
-          '<span class="eyebrow">Timestamped training archive</span>',
+          '<span class="eyebrow">Training diary</span>',
           '<h1 class="page-title">Logbook</h1>',
-          '<p class="page-sub">Every completed session, newest first. Expand a day to inspect each set, see the PRs it produced, or remove an accidental entry.</p>',
-        '</div>',
-        '<div class="page-actions">',
-          (next ? '<button class="btn btn-primary" type="button" data-action="start-session" data-day="' + esc(next.id) + '">' + icon('play', 'icon-sm') + ' Start ' + esc(next.name) + '</button>' : ''),
-          '<button class="btn btn-outline" type="button" data-action="export-data">' + icon('download', 'icon-sm') + ' Export</button>',
-          '<button class="btn btn-ghost" type="button" data-action="import-data">' + icon('upload', 'icon-sm') + ' Import</button>',
+          '<p class="page-sub">Every completed session, newest first, plus your weekly bodyweight check-ins. Expand a day to inspect each set, see the PRs it produced, or remove an accidental entry.</p>',
         '</div>',
       '</div>',
 
-      '<div class="stat-strip">',
-        '<div class="stat-cell"><div class="stat-label">Sessions archived</div><div class="stat-value">' + logs.length + '</div></div>',
-        '<div class="stat-cell"><div class="stat-label">Working sets</div><div class="stat-value">' + S.totalSets() + '</div></div>',
-        '<div class="stat-cell"><div class="stat-label">Volume lifted</div><div class="stat-value">' + UI.compactNumber(totalDisplay) + ' <small>' + (units === 'lb' ? 'lb' : 'kg') + '</small></div></div>',
-        '<div class="stat-cell"><div class="stat-label">Estimated 1RM PRs</div><div class="stat-value">' + prs.filter(function (p) { return p.bestE1rm > 0; }).length + ' <small>lifts</small></div></div>',
-      '</div>',
-
-      '<div class="logbook-analytics">',
-        strengthCard,
-        bodyweightCard,
-      '</div>',
-
-      '<section class="card card-pad logbook-card" style="margin-top:18px">',
-        '<div class="card-head">',
-          '<div><div class="card-kicker">Chronological archive</div><h2 class="card-title">Completed sessions</h2></div>',
-          '<span class="tag">Newest first</span>',
+      '<div class="logbook-layout">',
+        '<div class="logbook-main">',
+          '<section class="card card-pad logbook-card">',
+            '<div class="card-head">',
+              '<div><div class="card-kicker">Session history</div><h2 class="card-title">Completed sessions</h2></div>',
+              '<span class="tag" data-logbook-count>' + logs.length + ' session' + (logs.length === 1 ? '' : 's') + ' · newest first</span>',
+            '</div>',
+            logFilters,
+            '<div class="logbook-list">' + entries + '</div>',
+            historyEmpty,
+          '</section>',
         '</div>',
-        '<div class="logbook-list">' + entries + '</div>',
-      '</section>'
+        '<aside class="logbook-side">',
+          bodyweightCard,
+        '</aside>',
+      '</div>'
     ].join('');
   }
 
@@ -701,27 +653,101 @@
     var prs = S.computePRs();
     var series = S.weeklySeries(8);
     var units = state.settings.units;
+    var unitLabel = units === 'lb' ? 'lb' : 'kg';
     var total = S.totalVolume();
     var totalDisplay = units === 'lb' ? total * 2.2046226218 : total;
 
+    var tracked = S.trackedExercises();
+    var chartId = state.settings.chartExerciseId;
+    var chartExercise = tracked.filter(function (t) { return t.id === chartId; })[0];
+    if (!chartExercise && tracked.length) {
+      chartExercise = tracked[0];
+      chartId = chartExercise.id;
+    }
+    var strengthSeries = chartId ? S.exerciseStrengthSeries(chartId) : [];
+
+    function pointFor(item, key) {
+      var value = units === 'lb' ? item[key] * 2.2046226218 : item[key];
+      value = Math.round(value * 10) / 10;
+      return {
+        value: value,
+        label: UI.fmtDateShort(item.date),
+        axisLabel: UI.fmtDateShort(item.date),
+        display: formatAxisValue(value)
+      };
+    }
+
+    var e1rmPoints = strengthSeries.map(function (item) { return pointFor(item, 'e1rm'); });
+    var topWeightPoints = strengthSeries.map(function (item) { return pointFor(item, 'topWeight'); });
+    var latestE1rm = e1rmPoints.length ? e1rmPoints[e1rmPoints.length - 1] : null;
+    var latestTop = topWeightPoints.length ? topWeightPoints[topWeightPoints.length - 1] : null;
+
+    var exerciseSelectMarkup = tracked.length
+      ? '<select class="chart-select" data-chart-exercise aria-label="Choose an exercise to chart">' +
+          tracked.map(function (t) {
+            return '<option value="' + esc(t.id) + '"' + (t.id === chartId ? ' selected' : '') + '>' + esc(t.name) + ' · ' + t.sessions + ' session' + (t.sessions === 1 ? '' : 's') + '</option>';
+          }).join('') +
+        '</select>'
+      : '<span class="tag">No lifts tracked yet</span>';
+
+    var strengthCard = '<section class="card card-pad logbook-chart-card">' +
+      '<div class="card-head">' +
+        '<div><div class="card-kicker">Strength trace</div><h2 class="card-title">Estimated 1RM &amp; top weight</h2><p class="help" style="margin-top:2px">Working sets only. e1RM = weight × (1 + reps ÷ 30).</p></div>' +
+        '<span class="tag">' + unitLabel + '</span>' +
+      '</div>' +
+      '<div class="chart-select-row">' + exerciseSelectMarkup + '</div>' +
+      '<div class="chart-grid">' +
+        '<div class="chart-panel">' +
+          '<div class="chart-panel-head"><span>Estimated 1RM</span><span class="mono">' + (latestE1rm ? esc(latestE1rm.display) + ' ' + unitLabel : '—') + '</span></div>' +
+          lineChartMarkup(e1rmPoints, {
+            gradientId: 'e1rm-fill',
+            unit: unitLabel,
+            ariaLabel: 'Estimated one-rep max over time' + (chartExercise ? ' for ' + chartExercise.name : ''),
+            empty: 'Finish a session with this lift to draw the e1RM trace.'
+          }) +
+        '</div>' +
+        '<div class="chart-panel">' +
+          '<div class="chart-panel-head"><span>Top working weight</span><span class="mono">' + (latestTop ? esc(latestTop.display) + ' ' + unitLabel : '—') + '</span></div>' +
+          lineChartMarkup(topWeightPoints, {
+            gradientId: 'top-fill',
+            unit: unitLabel,
+            minRange: units === 'lb' ? 10 : 5,
+            ariaLabel: 'Top working weight over time' + (chartExercise ? ' for ' + chartExercise.name : ''),
+            empty: 'Finish a session with this lift to draw the load trace.'
+          }) +
+        '</div>' +
+      '</div>' +
+    '</section>';
+
+    var prGroups = [
+      { id: 'all', label: 'All' },
+      { id: 'chest', label: 'Chest' },
+      { id: 'back', label: 'Back' },
+      { id: 'legs', label: 'Legs' },
+      { id: 'shoulders', label: 'Shoulders' },
+      { id: 'arms', label: 'Arms' }
+    ];
+
+    var filterPills = prGroups.map(function (group) {
+      return '<button class="filter-pill' + (group.id === 'all' ? ' is-active' : '') + '" type="button" data-action="pr-filter" data-group="' + group.id + '" aria-pressed="' + (group.id === 'all' ? 'true' : 'false') + '">' + group.label + '</button>';
+    }).join('');
+
     var prRows = prs.length ? prs.map(function (pr) {
-      var top = pr.bestSet ? S.formatWeight(pr.bestSet.weightKg) + ' × ' + pr.bestSet.reps : '—';
+      var heaviest = '—';
+      if (pr.heaviestSet) {
+        heaviest = pr.heaviestSet.weightKg > 0
+          ? esc(S.formatWeight(pr.heaviestSet.weightKg)) + ' × ' + pr.heaviestSet.reps
+          : 'BW × ' + pr.heaviestSet.reps;
+      }
       var trend = pr.trend == null ? '<span class="muted">—</span>' :
         '<span class="tag ' + (pr.trend > 0 ? 'tag-good' : pr.trend < 0 ? 'tag-warn' : '') + '">' + (pr.trend > 0 ? '+' : '') + pr.trend + '%</span>';
-      return '<tr>' +
-        '<td><div class="pr-name">' + esc(pr.name) + '</div><div class="pr-sub">' + top + ' · ' + esc(UI.fmtDateShort(pr.date || state.createdAt)) + '</div></td>' +
+      return '<tr data-pr-muscles="' + esc(pr.muscle || '') + '">' +
+        '<td><div class="pr-name">' + esc(pr.name) + '</div><div class="pr-sub">' + esc(D.muscleName(pr.muscle)) + ' · ' + esc(UI.fmtDateShort(pr.date || state.createdAt)) + '</div></td>' +
+        '<td class="num">' + heaviest + '</td>' +
         '<td class="num">' + (pr.bestE1rm > 0 ? esc(S.formatWeight(pr.bestE1rm)) : '<span class="muted">BW</span>') + '</td>' +
         '<td>' + trend + '</td>' +
       '</tr>';
-    }).join('') : '<tr><td colspan="3"><div class="pr-empty muted">No PRs yet. Complete a session and the estimated 1RM table appears here.</div></td></tr>';
-
-    var historyRows = logs.length ? logs.map(function (log) {
-      return '<div class="history-row">' +
-        '<div><div class="history-date">' + esc(UI.fmtDate(log.date)) + '</div><div class="history-title">' + esc(log.dayName) + '</div></div>' +
-        '<div class="history-metrics">' + S.logSets(log) + ' working sets<br>' + esc(S.formatVolume(S.logVolume(log))) + (log.durationSec ? '<br>' + UI.fmtDuration(log.durationSec) : '') + '</div>' +
-        '<button class="icon-btn square subtle" type="button" data-action="view-log" data-log="' + esc(log.id) + '" aria-label="View ' + esc(log.dayName) + ' session details">' + icon('arrow') + '</button>' +
-      '</div>';
-    }).join('') : '<div class="empty-state" style="margin-top:4px"><strong>No sessions yet.</strong><br>Start today\'s workout from the dashboard. History, volume and PRs will collect here.</div>';
+    }).join('') : '<tr><td colspan="4"><div class="pr-empty muted">No PRs yet. Complete a session and the heaviest-set and e1RM records appear here.</div></td></tr>';
 
     var sessions = logs.length;
     var currentWeek = series[series.length - 1];
@@ -732,13 +758,9 @@
     return [
       '<div class="page-head">',
         '<div>',
-          '<span class="eyebrow">Telemetry archive</span>',
+          '<span class="eyebrow">Performance telemetry</span>',
           '<h1 class="page-title">Progress</h1>',
-          '<p class="page-sub">Personal records, estimated 1RM, session history and a portable JSON backup. Estimates use the Epley formula from your best logged set.</p>',
-        '</div>',
-        '<div class="page-actions">',
-          '<button class="btn btn-outline" type="button" data-action="export-data">' + icon('download', 'icon-sm') + ' Export</button>',
-          '<button class="btn btn-ghost" type="button" data-action="import-data">' + icon('upload', 'icon-sm') + ' Import</button>',
+          '<p class="page-sub">Strength trends, weekly volume and all-time personal records in one place. Estimates use the Epley formula from your best logged set.</p>',
         '</div>',
       '</div>',
 
@@ -753,32 +775,28 @@
         '<div class="stack">',
           '<section class="card card-pad chart-card">',
             '<div class="card-head">',
-              '<div><div class="card-kicker">8-week trace</div><h2 class="card-title">Weekly volume</h2><p class="help" style="margin-top:2px">' + (currentWeek ? currentWeek.sessions : 0) + ' sessions this week · ' + esc(S.formatVolume(currentWeek ? currentWeek.volume : 0)) + '</p></div>',
+              '<div><div class="card-kicker">8-week trace</div><h2 class="card-title">Weekly volume</h2><p class="help" style="margin-top:2px">' + (currentWeek ? currentWeek.sessions : 0) + ' session' + (currentWeek && currentWeek.sessions === 1 ? '' : 's') + ' this week · ' + esc(S.formatVolume(currentWeek ? currentWeek.volume : 0)) + '</p></div>',
               '<span class="tag">' + UI.compactNumber(displayChartTotal) + ' ' + chartUnit + ' total</span>',
             '</div>',
             UI.chartMarkup(series),
             (logs.length ? '' : '<p class="help" style="margin-top:8px">The trace fills in as you complete sessions.</p>'),
           '</section>',
-
-          '<section class="card card-pad">',
-            '<div class="card-head">',
-              '<div><div class="card-kicker">Archive</div><h2 class="card-title">Session history</h2></div>',
-              '<span class="tag">' + sessions + ' total</span>',
-            '</div>',
-            '<div class="history-list">' + historyRows + '</div>',
-          '</section>',
+          strengthCard,
         '</div>',
 
         '<div class="stack">',
-          '<section class="card card-pad">',
+          '<section class="card card-pad" data-pr-card>',
             '<div class="card-head">',
               '<div><div class="card-kicker">Strength</div><h2 class="card-title">Personal records</h2></div>',
-              '<span class="tag">e1RM</span>',
+              '<span class="tag" data-pr-count>' + (prs.length ? prs.length + (prs.length === 1 ? ' lift' : ' lifts') : 'e1RM') + '</span>',
             '</div>',
+            '<div class="pr-filters">' + filterPills + '</div>',
             '<div class="table-scroll">',
-              '<table class="data-table">',
-                '<thead><tr><th>Exercise</th><th>Best e1RM</th><th>Trend</th></tr></thead>',
-                '<tbody>' + prRows + '</tbody>',
+              '<table class="data-table pr-table">',
+                '<thead><tr><th>Exercise</th><th>Heaviest set</th><th>Best e1RM</th><th>Trend</th></tr></thead>',
+                '<tbody>' + prRows +
+                  '<tr class="pr-filter-empty" data-pr-empty hidden><td colspan="4"><div class="pr-empty muted">No PRs in that muscle group yet.</div></td></tr>' +
+                '</tbody>',
               '</table>',
             '</div>',
             '<p class="help" style="margin-top:12px">Trend compares your latest session against the one before it, not the all-time PR.</p>',
@@ -786,7 +804,7 @@
 
           '<section class="card card-pad">',
             '<div class="card-head">',
-              '<div><div class="card-kicker">Portability</div><h2 class="card-title">Backup & restore</h2></div>',
+              '<div><div class="card-kicker">Portability</div><h2 class="card-title">Backup &amp; restore</h2></div>',
               '<span class="tag ' + (logs.length ? 'tag-good' : '') + '">' + (logs.length ? 'Local only' : 'Empty') + '</span>',
             '</div>',
             '<p class="help" style="margin-bottom:14px">Export a JSON file containing your program, profile, settings and complete session history. Import it on any browser to restore.</p>',

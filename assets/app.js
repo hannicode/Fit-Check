@@ -238,6 +238,68 @@
     });
   }
 
+  function filterLogbook() {
+    var main = document.querySelector('.logbook-main');
+    if (!main) return;
+    var search = main.querySelector('[data-logbook-search]');
+    var daySelect = main.querySelector('[data-logbook-day]');
+    var query = search ? search.value.trim().toLowerCase() : '';
+    var day = daySelect ? daySelect.value : '';
+    var entries = main.querySelectorAll('.logbook-entry');
+    var visible = 0;
+    Array.prototype.forEach.call(entries, function (entry) {
+      var haystack = entry.getAttribute('data-log-search') || '';
+      var matchesText = !query || haystack.indexOf(query) !== -1;
+      var matchesDay = !day || entry.getAttribute('data-log-day') === day;
+      var show = matchesText && matchesDay;
+      entry.hidden = !show;
+      if (show) visible += 1;
+    });
+    var empty = main.querySelector('[data-logbook-empty]');
+    if (empty) empty.hidden = entries.length === 0 || visible > 0;
+    var count = main.querySelector('[data-logbook-count]');
+    if (count && entries.length) {
+      count.textContent = visible === entries.length
+        ? entries.length + ' session' + (entries.length === 1 ? '' : 's') + ' · newest first'
+        : visible + ' of ' + entries.length + ' sessions';
+    }
+  }
+
+  function filterPRs(group, trigger) {
+    var card = trigger.closest('[data-pr-card]');
+    if (!card) return;
+    var groups = {
+      chest: ['chest'],
+      back: ['back'],
+      legs: ['quads', 'hamstrings', 'glutes', 'calves'],
+      shoulders: ['shoulders'],
+      arms: ['biceps', 'triceps']
+    };
+    var wanted = groups[group] || null;
+    var pills = card.querySelectorAll('[data-action="pr-filter"]');
+    Array.prototype.forEach.call(pills, function (pill) {
+      var active = pill === trigger;
+      pill.classList.toggle('is-active', active);
+      pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    var rows = card.querySelectorAll('tr[data-pr-muscles]');
+    var visible = 0;
+    Array.prototype.forEach.call(rows, function (row) {
+      var muscles = (row.getAttribute('data-pr-muscles') || '').split(/\s+/);
+      var show = !wanted || wanted.some(function (m) { return muscles.indexOf(m) !== -1; });
+      row.hidden = !show;
+      if (show) visible += 1;
+    });
+    var empty = card.querySelector('[data-pr-empty]');
+    if (empty) empty.hidden = rows.length === 0 || visible > 0;
+    var count = card.querySelector('[data-pr-count]');
+    if (count && rows.length) {
+      count.textContent = group === 'all'
+        ? rows.length + (rows.length === 1 ? ' lift' : ' lifts')
+        : visible + ' of ' + rows.length + ' lifts';
+    }
+  }
+
   function handleAction(el, event) {
     var action = el.getAttribute('data-action');
     if (!action) return false;
@@ -325,6 +387,7 @@
       /* Progress & data */
       case 'view-log': UI.openLogDetails(el.getAttribute('data-log')); return true;
       case 'delete-log': deleteLog(el.getAttribute('data-log')); return true;
+      case 'pr-filter': filterPRs(el.getAttribute('data-group'), el); return true;
       case 'log-bodyweight': logBodyweight(); return true;
       case 'delete-bodyweight': deleteBodyweight(el.getAttribute('data-date')); return true;
       case 'export-data': exportData(); return true;
@@ -363,6 +426,10 @@
       FC.session.setNote(parseInt(target.getAttribute('data-entry'), 10), target.value);
       return;
     }
+    if (target.matches('[data-logbook-search]')) {
+      filterLogbook();
+      return;
+    }
     if (target.matches('[data-wizard-input]')) {
       UI.wizardText(target.getAttribute('data-wizard-input'), target.value);
       return;
@@ -390,6 +457,10 @@
     if (target.matches('[data-chart-exercise]')) {
       S.setChartExercise(target.value);
       refresh();
+      return;
+    }
+    if (target.matches('[data-logbook-day]')) {
+      filterLogbook();
     }
   }
 

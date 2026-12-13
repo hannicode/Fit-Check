@@ -503,6 +503,18 @@
     return best;
   }
 
+  function heaviestSet(sets) {
+    var best = null;
+    (sets || []).forEach(function (s) {
+      if (!isWorkingSet(s)) return;
+      if (!best || num(s.weightKg, 0) > num(best.weightKg, 0) ||
+        (num(s.weightKg, 0) === num(best.weightKg, 0) && num(s.reps, 0) > num(best.reps, 0))) {
+        best = s;
+      }
+    });
+    return best;
+  }
+
   function allSetsDone(sets) {
     return sets && sets.length && sets.every(function (s) { return s.done; });
   }
@@ -562,6 +574,7 @@
             muscle: entry.muscle,
             bestE1rm: 0,
             bestSet: null,
+            heaviestSet: null,
             date: null,
             sessions: [],
             latestE1rm: 0,
@@ -570,9 +583,15 @@
         }
         var pr = map[entry.exerciseId];
         var sessionBest = bestE1rm(working);
+        var sessionHeaviest = heaviestSet(working);
         pr.sessions.push({ date: log.date, best: sessionBest });
         if (!pr.date) pr.date = log.date;
         if (!pr.bestSet) pr.bestSet = topSet(working);
+        if (!pr.heaviestSet) pr.heaviestSet = sessionHeaviest;
+        else if (sessionHeaviest && (num(sessionHeaviest.weightKg, 0) > num(pr.heaviestSet.weightKg, 0) ||
+          (num(sessionHeaviest.weightKg, 0) === num(pr.heaviestSet.weightKg, 0) && num(sessionHeaviest.reps, 0) > num(pr.heaviestSet.reps, 0)))) {
+          pr.heaviestSet = sessionHeaviest;
+        }
         if (sessionBest > pr.bestE1rm) {
           pr.bestE1rm = sessionBest;
           pr.bestSet = topSet(working);
@@ -964,6 +983,7 @@
     estimated1RM: estimated1RM,
     bestE1rm: bestE1rm,
     topSet: topSet,
+    heaviestSet: heaviestSet,
     allSetsDone: allSetsDone,
     hitTopRange: hitTopRange,
     maxWeight: maxWeight,
