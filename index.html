@@ -79,13 +79,34 @@
           <svg class="icon" aria-hidden="true"><use href="#i-palette"></use></svg>
           <span class="theme-btn-label" id="theme-label">Obsidian</span>
         </button>
-        <button class="btn btn-primary btn-sm header-cta" type="button" data-action="new-program" id="new-program-btn" hidden>
+        <button class="btn btn-primary btn-sm header-cta" type="button" data-action="new-program" id="new-program-btn" aria-label="New program" hidden>
           <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
-          New program
+          <span class="cta-label">New program</span>
         </button>
       </div>
     </div>
   </header>
+
+  <nav class="mobile-dock" id="mobile-dock" aria-label="Primary" hidden>
+    <div class="mobile-dock-inner">
+      <button class="dock-btn" type="button" data-action="navigate" data-view="dashboard">
+        <svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>
+        <span>Dashboard</span>
+      </button>
+      <button class="dock-btn" type="button" data-action="navigate" data-view="program">
+        <svg class="icon" aria-hidden="true"><use href="#i-dumbbell"></use></svg>
+        <span>Program</span>
+      </button>
+      <button class="dock-btn" type="button" data-action="navigate" data-view="logbook">
+        <svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>
+        <span>Logbook</span>
+      </button>
+      <button class="dock-btn" type="button" data-action="navigate" data-view="progress">
+        <svg class="icon" aria-hidden="true"><use href="#i-trend"></use></svg>
+        <span>Progress</span>
+      </button>
+    </div>
+  </nav>
 
   <main id="view" class="shell" tabindex="-1"></main>
 

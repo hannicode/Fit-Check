@@ -116,9 +116,10 @@
 
   function previousMarkup(prev, units) {
     if (!prev) return '<span class="set-prev">—</span>';
-    var weight = prev.weightKg > 0 ? S.formatWeight(prev.weightKg, units, true) : 'BW';
-    var full = weight + ' × ' + prev.reps + ' @ ' + prev.rir + ' RIR';
-    return '<span class="set-prev" title="' + esc(full) + '">' + esc(weight + ' × ' + prev.reps) +
+    var weight = prev.weightKg > 0 ? S.formatWeight(prev.weightKg, units, false) : 'BW';
+    var unit = prev.weightKg > 0 ? ' <span class="set-prev-unit">' + (units === 'lb' ? 'lb' : 'kg') + '</span>' : '';
+    var full = S.formatWeight(prev.weightKg, units, true) + ' × ' + prev.reps + ' @ ' + prev.rir + ' RIR';
+    return '<span class="set-prev" title="' + esc(full) + '">' + esc(weight) + unit + ' × ' + prev.reps +
       '<span class="set-prev-rir"> @ ' + prev.rir + ' RIR</span></span>';
   }
 
@@ -226,7 +227,7 @@
             '<input class="set-input' + (set.prefilled ? ' is-prefilled' : '') + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="BW" value="' + esc(displayWeightValue(set.weightKg)) + '" data-session-field="weight" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' weight in ' + (units === 'lb' ? 'pounds' : 'kilograms')) + '">' +
             (S.isBarbellExercise(entry.exerciseId) ? '<button class="plate-btn" type="button" data-action="toggle-plates" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-haspopup="dialog" aria-expanded="false" aria-label="Show plates per side for ' + esc(entry.name) + ' set ' + (setIndex + 1) + '" title="Plates per side">' + icon('plates', 'icon-sm') + '</button>' : '') +
           '</div></td>' +
-          '<td><input class="set-input" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="' + entry.repMin + '–' + entry.repMax + '" value="' + (set.reps > 0 ? set.reps : '') + '" data-session-field="reps" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' reps') + '"></td>' +
+          '<td><input class="set-input" type="number" inputmode="decimal" min="0" max="100" step="1" placeholder="' + entry.repMin + '–' + entry.repMax + '" value="' + (set.reps > 0 ? set.reps : '') + '" data-session-field="reps" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' reps') + '"></td>' +
           '<td><select class="set-rir" data-session-field="rir" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + esc(entry.name + ' set ' + (setIndex + 1) + ' RIR') + '">' +
             [0, 1, 2, 3, 4, 5].map(function (r) { return '<option value="' + r + '"' + (set.rir === r ? ' selected' : '') + '>' + r + '</option>'; }).join('') +
           '</select></td>' +

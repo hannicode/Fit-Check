@@ -20,6 +20,7 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 - **Weekly completed volume** — a collapsible dashboard strip tallies this week's finished working sets per muscle group, using the same primary-1 / secondary-0.5 weighting as the program audit.
 - **Progress** — all performance analytics in one place: estimated 1RM and top working weight per lift, the 8-week volume trace, and filterable personal records showing both heaviest set and best e1RM. JSON backup and restore live at the bottom.
 - **Four themes** — Obsidian Telemetry, Chalk & Slate, Warm Sand and Cobalt Lab. Theme and kg/lbs preference persist locally.
+- **Mobile workout mode** — under 768px the header collapses to a 56px bar, navigation moves to a fixed bottom dock with safe-area padding, summary cards stack 2×2, every grid becomes one column, set inputs use 16px decimal keypads, and the finish bar sticks above the dock for one-handed logging.
 
 ## Run locally
 
