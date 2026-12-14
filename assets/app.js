@@ -373,6 +373,20 @@
       case 'perform-add':
         UI.addProgramExercise(el.getAttribute('data-day'), el.getAttribute('data-exercise'));
         return true;
+      case 'toggle-volume': {
+        var sub = el.parentNode ? el.parentNode.querySelector('.volume-sub') : null;
+        if (sub) {
+          var isOpen = el.getAttribute('aria-expanded') === 'true';
+          var muscleName = el.querySelector('.vol-name, .week-vol-name');
+          el.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+          if (muscleName) {
+            el.setAttribute('aria-label', (isOpen ? 'Expand ' : 'Collapse ') + muscleName.textContent.trim() + ' sub-muscle breakdown');
+          }
+          el.classList.toggle('is-open', !isOpen);
+          sub.hidden = isOpen;
+        }
+        return true;
+      }
 
       /* Session */
       case 'start-session': FC.session.start(el.getAttribute('data-day')); return true;

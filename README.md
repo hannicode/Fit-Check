@@ -9,7 +9,9 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 - **Guided setup** — experience level, 2–6 training days, equipment access, goal, optional priority muscle, and a Mifflin-St Jeor protein/calorie helper using bodyweight, height, age, sex and training frequency. Theme selection is saved with the program.
 - **Split recommendations** — Full Body, Upper/Lower, PPL and hybrid splits, chosen from your schedule and experience with a short explanation.
 - **Editable program** — sets, rep ranges, target RIR, rest prescriptions, exercise swaps, additions and removals, plus day renaming.
-- **Weekly volume audit** — primary sets count as 1, secondary stimulus as 0.5. Each muscle is plotted against its Low / Target / High hypertrophy range.
+- **Anatomical targeting** — every movement is tagged with a parent muscle and a primary sub-muscle target (Upper Chest, Lats, Side Delt, Triceps Long Head, and so on). The Add/Swap picker shows the target on each row, reveals sub-muscle filter chips for the active muscle group, and ranks exact-target matches first when swapping.
+- **Custom exercises** — build your own movement from the Add/Swap modal with a name, parent group, primary target, optional secondary targets, equipment and mechanics. Custom movements join the pickers, generator, program and weekly stimulus math, and can be edited or deleted in place.
+- **Weekly volume audit** — primary sets count as 1, secondary stimulus as 0.5. Each muscle is plotted against its Low / Target / High hypertrophy range. Expand any muscle row to see its sub-muscle set breakdown; sub-muscles with zero weekly sets are flagged in red.
 - **Session logging** — weight, reps and RIR per set, a PREVIOUS column that shows your last logged performance, pre-filled weights, completion toggles and live PR badges. Tap any set number to mark it as a warm-up; warm-ups never count toward working volume, PRs or progression.
 - **Persistent exercise cues** — a per-exercise note at the top of every session card (seat setup, pin height, tempo) saves automatically and follows the lift into future sessions.
 - **Plate calculator** — a small per-set popover on barbell movements shows the exact plates needed per side in your current units.
@@ -41,7 +43,7 @@ Then visit `http://localhost:8000`.
 
 ## Data and privacy
 
-Everything is stored in `localStorage` under `fitcheck.state.v1`: program, session history, exercise cues, bodyweight check-ins and settings. There is no backend, analytics or network sync. Browser storage can be cleared at any time, so use **Progress → Backup & restore** to keep a JSON backup.
+Everything is stored in `localStorage` under `fitcheck.state.v1`: program, custom exercises, session history, exercise cues, bodyweight check-ins and settings. There is no backend, analytics or network sync. Browser storage can be cleared at any time, so use **Progress → Backup & restore** to keep a JSON backup.
 
 Weights are stored internally in kilograms; the interface converts to pounds when selected. Estimated 1RM uses the Epley formula.
 

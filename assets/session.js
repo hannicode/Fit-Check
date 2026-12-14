@@ -37,6 +37,8 @@
         name: ex.name,
         muscle: ex.muscle,
         secondary: (ex.secondary || []).slice(),
+        primaryTarget: ex.primaryTarget,
+        secondaryMuscles: (ex.secondaryMuscles || []).slice(),
         targetSets: ex.sets,
         repMin: ex.repMin,
         repMax: ex.repMax,

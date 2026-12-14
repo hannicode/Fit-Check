@@ -105,26 +105,49 @@
     return Math.max(30, Math.ceil(max / 5) * 5);
   }
 
+  function volumeSubMarkup(row) {
+    var subs = row.subMuscles || [];
+    if (!subs.length) return '';
+    var max = subs.reduce(function (m, sub) { return Math.max(m, sub.total); }, 1);
+    var rows = subs.map(function (sub) {
+      var pct = Math.min(100, (sub.total / max) * 100);
+      return '<div class="volume-sub-row' + (sub.zero ? ' is-zero' : '') + '">' +
+        '<span class="volume-sub-name">' + esc(sub.name) + '</span>' +
+        '<div class="volume-sub-track" aria-hidden="true"><span style="width:' + pct.toFixed(1) + '%"></span></div>' +
+        '<span class="volume-sub-value mono">' + (sub.zero ? '0' : fmtSets(sub.total)) + ' <span>sets</span></span>' +
+      '</div>';
+    }).join('');
+    return '<div class="volume-sub" hidden><div class="volume-sub-inner">' +
+      '<div class="volume-sub-head"><span>Sub-muscle breakdown</span><span class="mono">sets / wk</span></div>' +
+      rows +
+    '</div></div>';
+  }
+
+  function volumeToggleName(name) {
+    return '<span class="vol-name">' + esc(name) + '</span>';
+  }
+
   function volumeMarkup(volume, options) {
     var opts = options || {};
     var scale = volumeScale(volume);
     return volume.map(function (row) {
       var fill = Math.min(100, Math.max(0, (row.total / scale) * 100));
-      var left = Math.min(100, Math.max(0, (row.min ? 0 : 0) + (row.min || 0) / scale * 100));
-      var width = Math.min(100 - left, ((row.max || 20) - (row.min || 0)) / scale * 100);
       var label = D.MUSCLE_MAP[row.id] ? D.MUSCLE_MAP[row.id] : { min: 8, max: 20 };
-      left = Math.min(100, (label.min / scale) * 100);
-      width = Math.max(1, ((label.max - label.min) / scale) * 100);
-      return '<div class="volume-row">' +
-        '<span class="vol-name">' + esc(row.name) + '</span>' +
-        '<div class="vol-track" role="img" aria-label="' + esc(row.name + ': ' + fmtSets(row.total) + ' sets per week, ' + row.zone.label + ' zone') + '">' +
-          '<span class="vol-zone" style="left:' + left.toFixed(1) + '%;width:' + width.toFixed(1) + '%"></span>' +
-          '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : row.zone.id === 'high' ? ' is-high' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
-        '</div>' +
-        '<div class="vol-end">' +
-          '<span class="vol-value">' + fmtSets(row.total) + ' <span>/ ' + label.max + '</span></span>' +
-          (opts.badges === false ? '' : zoneBadge(row.zone)) +
-        '</div>' +
+      var left = Math.min(100, (label.min / scale) * 100);
+      var width = Math.max(1, ((label.max - label.min) / scale) * 100);
+      return '<div class="volume-item">' +
+        '<button class="volume-row volume-row-toggle" type="button" data-action="toggle-volume" data-muscle="' + esc(row.id) + '" aria-expanded="false" aria-label="' + esc('Expand ' + row.name + ' sub-muscle breakdown') + '">' +
+          volumeToggleName(row.name) +
+          '<div class="vol-track" role="img" aria-label="' + esc(row.name + ': ' + fmtSets(row.total) + ' sets per week, ' + row.zone.label + ' zone') + '">' +
+            '<span class="vol-zone" style="left:' + left.toFixed(1) + '%;width:' + width.toFixed(1) + '%"></span>' +
+            '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : row.zone.id === 'high' ? ' is-high' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
+          '</div>' +
+          '<div class="vol-end">' +
+            '<span class="vol-value">' + fmtSets(row.total) + ' <span>/ ' + label.max + '</span></span>' +
+            (opts.badges === false ? '' : zoneBadge(row.zone)) +
+          '</div>' +
+        '</button>' +
+        volumeSubMarkup(row) +
       '</div>';
     }).join('');
   }
@@ -133,12 +156,31 @@
     var scale = volumeScale(volume);
     return volume.map(function (row) {
       var fill = Math.min(100, Math.max(0, (row.total / scale) * 100));
-      return '<div class="mini-vol-row">' +
-        '<span class="vol-name">' + esc(row.name) + '</span>' +
-        '<div class="vol-track" title="' + esc(fmtSets(row.total) + ' sets/week · ' + row.zone.label) + '">' +
-          '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : row.zone.id === 'high' ? ' is-high' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
-        '</div>' +
-        '<span class="vol-value">' + fmtSets(row.total) + '</span>' +
+      return '<div class="volume-item">' +
+        '<button class="mini-vol-row volume-row-toggle" type="button" data-action="toggle-volume" data-muscle="' + esc(row.id) + '" aria-expanded="false" aria-label="' + esc('Expand ' + row.name + ' sub-muscle breakdown') + '">' +
+          volumeToggleName(row.name) +
+          '<div class="vol-track" title="' + esc(fmtSets(row.total) + ' sets/week · ' + row.zone.label) + '">' +
+            '<span class="vol-fill' + (row.zone.id === 'low' ? ' is-low' : row.zone.id === 'high' ? ' is-high' : '') + '" style="width:' + fill.toFixed(1) + '%"></span>' +
+          '</div>' +
+          '<span class="vol-value">' + fmtSets(row.total) + '</span>' +
+        '</button>' +
+        volumeSubMarkup(row) +
+      '</div>';
+    }).join('');
+  }
+
+  function weekVolumeMarkup(volume) {
+    var scale = Math.max(20, volume.reduce(function (max, row) { return Math.max(max, row.total); }, 0));
+    return volume.map(function (row) {
+      var pct = Math.min(100, row.total / scale * 100);
+      return '<div class="volume-item">' +
+        '<button class="week-vol-row volume-row-toggle" type="button" data-action="toggle-volume" data-muscle="' + esc(row.id) + '" aria-expanded="false" aria-label="' + esc('Expand ' + row.name + ' sub-muscle breakdown') + '">' +
+          '<span class="week-vol-name">' + esc(D.muscleName(row.id)) + '</span>' +
+          '<div class="vol-track week-vol-track"><span class="vol-fill" style="width:' + pct.toFixed(1) + '%"></span></div>' +
+          '<span class="week-vol-value mono">' + fmtSets(row.total) + '</span>' +
+          '<span class="zone-dot z-' + row.zone.id + '" aria-hidden="true"></span>' +
+        '</button>' +
+        volumeSubMarkup(row) +
       '</div>';
     }).join('');
   }
@@ -470,6 +512,7 @@
   UI.zoneBadge = zoneBadge;
   UI.volumeMarkup = volumeMarkup;
   UI.miniVolumeMarkup = miniVolumeMarkup;
+  UI.weekVolumeMarkup = weekVolumeMarkup;
   UI.volumeScale = volumeScale;
   UI.nutritionOutputHTML = nutritionOutputHTML;
   UI.biometricsHTML = biometricsHTML;

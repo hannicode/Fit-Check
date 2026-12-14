@@ -25,6 +25,174 @@
   }
 
   /*
+   * Anatomical sub-groups. Every exercise has a parent muscleGroup and one
+   * primaryTarget from the matching list below, plus optional secondary
+   * sub-muscles that also receive stimulus.
+   */
+  var SUB_MUSCLES = {
+    chest: [
+      { id: 'chest-upper', name: 'Upper Chest' },
+      { id: 'chest-mid', name: 'Mid Chest' },
+      { id: 'chest-lower', name: 'Lower Chest' }
+    ],
+    back: [
+      { id: 'back-lats', name: 'Lats' },
+      { id: 'back-upper', name: 'Upper Back' },
+      { id: 'back-mid', name: 'Mid Back' },
+      { id: 'back-lower', name: 'Lower Back' }
+    ],
+    shoulders: [
+      { id: 'shoulders-front', name: 'Front Delt' },
+      { id: 'shoulders-side', name: 'Side Delt' },
+      { id: 'shoulders-rear', name: 'Rear Delt' }
+    ],
+    biceps: [
+      { id: 'biceps-long', name: 'Biceps Long Head' },
+      { id: 'biceps-short', name: 'Biceps Short Head' },
+      { id: 'biceps-brachialis', name: 'Brachialis / Forearms' }
+    ],
+    triceps: [
+      { id: 'triceps-long', name: 'Triceps Long Head' },
+      { id: 'triceps-lateral', name: 'Triceps Lateral / Medial' }
+    ],
+    quads: [{ id: 'quads', name: 'Quads' }],
+    hamstrings: [{ id: 'hamstrings', name: 'Hamstrings' }],
+    glutes: [{ id: 'glutes', name: 'Glutes' }],
+    calves: [{ id: 'calves', name: 'Calves' }],
+    abs: [{ id: 'abs', name: 'Abs / Core' }]
+  };
+
+  var SUB_MUSCLE_MAP = {};
+  Object.keys(SUB_MUSCLES).forEach(function (parent) {
+    SUB_MUSCLES[parent].forEach(function (sub) {
+      SUB_MUSCLE_MAP[sub.id] = { id: sub.id, name: sub.name, parent: parent };
+    });
+  });
+
+  function subMusclesFor(parent) {
+    return SUB_MUSCLES[parent] || [];
+  }
+
+  function subMuscleById(id) {
+    return SUB_MUSCLE_MAP[id] || null;
+  }
+
+  function subMuscleName(id) {
+    return SUB_MUSCLE_MAP[id] ? SUB_MUSCLE_MAP[id].name : '';
+  }
+
+  function subMuscleParent(id) {
+    return SUB_MUSCLE_MAP[id] ? SUB_MUSCLE_MAP[id].parent : '';
+  }
+
+  /*
+   * Built-in anatomical tags: [primaryTarget, secondaryMuscles].
+   * Secondary entries receive half-set stimulus in the volume telemetry.
+   */
+  var EXERCISE_TARGETS = {
+    'bb-bench': ['chest-mid', ['shoulders-front', 'triceps-lateral']],
+    'db-bench': ['chest-mid', ['shoulders-front', 'triceps-lateral']],
+    'incline-bb': ['chest-upper', ['shoulders-front', 'triceps-lateral']],
+    'incline-db': ['chest-upper', ['shoulders-front', 'triceps-lateral']],
+    'machine-press': ['chest-mid', ['triceps-lateral']],
+    'cable-fly': ['chest-mid', ['chest-lower']],
+    'pec-deck': ['chest-mid', []],
+    'db-fly': ['chest-mid', ['chest-lower']],
+    'pushup': ['chest-mid', ['shoulders-front', 'triceps-lateral']],
+    'incline-pushup': ['chest-upper', ['shoulders-front', 'triceps-lateral']],
+    'ring-dip': ['chest-lower', ['triceps-lateral', 'shoulders-front']],
+
+    'pullup': ['back-lats', ['back-mid', 'biceps-short']],
+    'chinup': ['back-lats', ['biceps-short', 'biceps-long']],
+    'lat-pulldown': ['back-lats', ['back-mid', 'biceps-short']],
+    'bb-row': ['back-upper', ['back-lats', 'shoulders-rear', 'biceps-short']],
+    'db-row': ['back-lats', ['back-mid', 'shoulders-rear', 'biceps-short']],
+    'seated-cable-row': ['back-mid', ['back-lats', 'shoulders-rear', 'biceps-short']],
+    'chest-supported-row': ['back-mid', ['back-upper', 'shoulders-rear', 'biceps-short']],
+    'tbar-row': ['back-upper', ['back-lats', 'shoulders-rear', 'biceps-short']],
+    'machine-row': ['back-mid', ['back-lats', 'shoulders-rear', 'biceps-short']],
+    'inverted-row': ['back-mid', ['shoulders-rear', 'biceps-short']],
+    'backpack-row': ['back-mid', ['back-lats', 'biceps-short', 'shoulders-rear']],
+    'straight-arm-pulldown': ['back-lats', []],
+    'db-pullover': ['back-lats', ['chest-mid']],
+    'superman': ['back-lower', ['glutes']],
+
+    'ohp-bb': ['shoulders-front', ['shoulders-side', 'triceps-lateral']],
+    'db-shoulder-press': ['shoulders-front', ['shoulders-side', 'triceps-lateral']],
+    'machine-shoulder-press': ['shoulders-front', ['shoulders-side', 'triceps-lateral']],
+    'lateral-raise-db': ['shoulders-side', []],
+    'cable-lateral': ['shoulders-side', []],
+    'rear-delt-fly-db': ['shoulders-rear', ['back-mid']],
+    'face-pull': ['shoulders-rear', ['back-upper', 'back-mid']],
+    'pike-pushup': ['shoulders-front', ['triceps-lateral']],
+    'prone-y-raise': ['shoulders-rear', ['back-upper', 'back-mid']],
+
+    'bb-curl': ['biceps-long', []],
+    'db-curl': ['biceps-short', []],
+    'hammer-curl': ['biceps-brachialis', []],
+    'incline-db-curl': ['biceps-long', []],
+    'cable-curl': ['biceps-short', []],
+    'preacher-curl': ['biceps-short', []],
+    'towel-curl': ['biceps-brachialis', []],
+
+    'close-grip-bench': ['triceps-lateral', ['chest-mid', 'shoulders-front']],
+    'triceps-pushdown': ['triceps-lateral', []],
+    'overhead-cable-ext': ['triceps-long', []],
+    'db-overhead-ext': ['triceps-long', []],
+    'skullcrusher': ['triceps-long', []],
+    'bench-dip': ['triceps-lateral', ['chest-lower', 'shoulders-front']],
+    'diamond-pushup': ['triceps-lateral', ['chest-mid', 'shoulders-front']],
+    'kickback': ['triceps-lateral', []],
+
+    'back-squat': ['quads', ['glutes', 'hamstrings', 'back-lower']],
+    'front-squat': ['quads', ['glutes', 'abs']],
+    'leg-press': ['quads', ['glutes', 'hamstrings']],
+    'hack-squat': ['quads', ['glutes']],
+    'goblet-squat': ['quads', ['glutes', 'abs']],
+    'db-lunge': ['quads', ['glutes', 'hamstrings']],
+    'split-squat': ['quads', ['glutes']],
+    'bulgarian-split': ['quads', ['glutes']],
+    'leg-extension': ['quads', []],
+    'bw-squat': ['quads', ['glutes']],
+    'reverse-lunge': ['quads', ['glutes', 'hamstrings']],
+    'sissy-squat': ['quads', []],
+
+    'bb-rdl': ['hamstrings', ['glutes', 'back-lower']],
+    'db-rdl': ['hamstrings', ['glutes']],
+    'leg-curl': ['hamstrings', []],
+    'seated-leg-curl': ['hamstrings', []],
+    'good-morning': ['hamstrings', ['glutes', 'back-lower']],
+    'single-leg-rdl': ['hamstrings', ['glutes']],
+    'nordic-curl': ['hamstrings', []],
+    'glute-ham-raise': ['hamstrings', ['glutes']],
+    'bw-single-leg-rdl': ['hamstrings', ['glutes']],
+    'sliding-leg-curl': ['hamstrings', []],
+
+    'hip-thrust': ['glutes', ['hamstrings']],
+    'db-hip-thrust': ['glutes', ['hamstrings']],
+    'glute-bridge': ['glutes', ['hamstrings']],
+    'single-leg-glute-bridge': ['glutes', ['hamstrings']],
+    'cable-kickback': ['glutes', []],
+    'db-sumo-deadlift': ['glutes', ['hamstrings', 'quads']],
+    'back-extension': ['glutes', ['hamstrings', 'back-lower']],
+
+    'standing-calf': ['calves', []],
+    'seated-calf': ['calves', []],
+    'db-calf-raise': ['calves', []],
+    'single-leg-calf-raise': ['calves', []],
+
+    'cable-crunch': ['abs', []],
+    'hanging-leg-raise': ['abs', []],
+    'ab-wheel': ['abs', []],
+    'plank': ['abs', []],
+    'dead-bug': ['abs', []],
+    'russian-twist': ['abs', []],
+    'lying-leg-raise': ['abs', []],
+    'side-plank': ['abs', []],
+    'db-side-bend': ['abs', []]
+  };
+
+  /*
    * Exercise entries:
    * equip = minimum equipment needed: gym | dumbbell | bodyweight
    * type  = compound | isolation
@@ -134,10 +302,35 @@
     { id: 'db-side-bend', name: 'Dumbbell Side Bend', muscle: 'abs', secondary: [], equip: 'dumbbell', pattern: 'lateral-flex', type: 'isolation', note: 'Small controlled range. Do not twist.' }
   ]);
 
+  EXERCISES.forEach(function (ex) {
+    var tags = EXERCISE_TARGETS[ex.id];
+    var fallback = subMusclesFor(ex.muscle)[0];
+    ex.primaryTarget = tags ? tags[0] : (fallback ? fallback.id : '');
+    ex.secondaryMuscles = tags ? tags[1].slice() : [];
+  });
+
   var EXERCISE_MAP = {};
   EXERCISES.forEach(function (ex) { EXERCISE_MAP[ex.id] = ex; });
 
-  function exerciseById(id) { return EXERCISE_MAP[id] || null; }
+  var CUSTOM_EXERCISES = [];
+  var CUSTOM_MAP = {};
+
+  function setCustomExercises(list) {
+    CUSTOM_EXERCISES = Array.isArray(list) ? list.slice() : [];
+    CUSTOM_MAP = {};
+    CUSTOM_EXERCISES.forEach(function (ex) { CUSTOM_MAP[ex.id] = ex; });
+  }
+
+  function customExercises() { return CUSTOM_EXERCISES.slice(); }
+
+  function allExercises() {
+    return EXERCISES.concat(CUSTOM_EXERCISES).sort(function (a, b) {
+      if (!!a.custom !== !!b.custom) return a.custom ? 1 : -1;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  function exerciseById(id) { return EXERCISE_MAP[id] || CUSTOM_MAP[id] || null; }
 
   var EQUIPMENT = [
     { id: 'gym', name: 'Full Gym', short: 'Full Gym', desc: 'Barbells, racks, cables, machines and dumbbells.', note: 'Best ceiling for progressive overload.' },
@@ -434,8 +627,16 @@
     MUSCLES: MUSCLES,
     MUSCLE_MAP: MUSCLE_MAP,
     muscleName: muscleName,
+    SUB_MUSCLES: SUB_MUSCLES,
+    subMusclesFor: subMusclesFor,
+    subMuscleById: subMuscleById,
+    subMuscleName: subMuscleName,
+    subMuscleParent: subMuscleParent,
     EXERCISES: EXERCISES,
+    allExercises: allExercises,
     exerciseById: exerciseById,
+    customExercises: customExercises,
+    setCustomExercises: setCustomExercises,
     EQUIPMENT: EQUIPMENT,
     equipmentAllows: equipmentAllows,
     equipmentLabel: equipmentLabel,

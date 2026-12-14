@@ -154,16 +154,7 @@
 
     var weekMuscles = S.weeklyMuscleVolume();
     var weekWorkingSets = weekLogs.reduce(function (sum, log) { return sum + S.logSets(log); }, 0);
-    var weekVolumeScale = Math.max(20, weekMuscles.reduce(function (max, row) { return Math.max(max, row.total); }, 0));
-    var weekVolumeRows = weekMuscles.map(function (row) {
-      var pct = Math.min(100, row.total / weekVolumeScale * 100);
-      return '<div class="week-vol-row">' +
-        '<span class="week-vol-name">' + esc(D.muscleName(row.id)) + '</span>' +
-        '<div class="vol-track week-vol-track"><span class="vol-fill" style="width:' + pct + '%"></span></div>' +
-        '<span class="week-vol-value mono">' + UI.fmtSets(row.total) + '</span>' +
-        '<span class="zone-dot z-' + row.zone.id + '" aria-hidden="true"></span>' +
-      '</div>';
-    }).join('');
+    var weekVolumeRows = UI.weekVolumeMarkup(weekMuscles);
 
     var dayPreview = '';
     if (displayDay) {

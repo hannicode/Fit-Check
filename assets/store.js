@@ -55,8 +55,65 @@
       workoutHistory: [],
       activeSession: null,
       exerciseNotes: {},
-      bodyweightLog: []
+      bodyweightLog: [],
+      customExercises: []
     };
+  }
+
+  var CUSTOM_EQUIPMENT = ['barbell', 'dumbbell', 'cable', 'machine', 'bodyweight'];
+
+  function sanitizeCustomExercises(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    var seen = {};
+    var list = [];
+    rawList.forEach(function (raw) {
+      if (!raw || typeof raw !== 'object') return;
+      var name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : '';
+      if (!name) return;
+      var muscle = D.MUSCLE_MAP[raw.muscle] ? raw.muscle : 'chest';
+      var subs = D.subMusclesFor(muscle);
+      var primaryTarget = subs.some(function (sub) { return sub.id === raw.primaryTarget; })
+        ? raw.primaryTarget
+        : (subs[0] ? subs[0].id : '');
+      if (!primaryTarget) return;
+      var secondaryMuscles = [];
+      (Array.isArray(raw.secondaryMuscles) ? raw.secondaryMuscles : []).forEach(function (id) {
+        var sub = D.subMuscleById(id);
+        if (!sub || sub.id === primaryTarget || secondaryMuscles.indexOf(sub.id) > -1) return;
+        secondaryMuscles.push(sub.id);
+      });
+      var secondary = [];
+      secondaryMuscles.forEach(function (id) {
+        var parent = D.subMuscleParent(id);
+        if (parent && parent !== muscle && secondary.indexOf(parent) === -1) secondary.push(parent);
+      });
+      var id = typeof raw.id === 'string' && /^custom-[a-z0-9-]+$/i.test(raw.id) && !seen[raw.id]
+        ? raw.id
+        : uid('custom');
+      seen[id] = true;
+      list.push({
+        id: id,
+        name: name,
+        muscle: muscle,
+        primaryTarget: primaryTarget,
+        secondaryMuscles: secondaryMuscles,
+        secondary: secondary,
+        equip: CUSTOM_EQUIPMENT.indexOf(raw.equip) > -1 ? raw.equip : 'dumbbell',
+        pattern: 'custom',
+        type: raw.type === 'isolation' ? 'isolation' : 'compound',
+        note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 160) : '',
+        custom: true
+      });
+    });
+    return list;
+  }
+
+  function applyExerciseSnapshot(target, source) {
+    target.name = source.name;
+    target.muscle = source.muscle;
+    target.secondary = (source.secondary || []).slice();
+    target.primaryTarget = source.primaryTarget;
+    target.secondaryMuscles = (source.secondaryMuscles || []).slice();
   }
 
   var BARBELL_IDS = {
@@ -91,6 +148,33 @@
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
 
+  function targetFields(rawEntry, lib, muscle, preferRaw) {
+    var subs = D.subMusclesFor(muscle);
+    var fallback = subs[0] ? subs[0].id : '';
+    var rawTarget = rawEntry.primaryTarget;
+    var primaryTarget;
+    if (preferRaw && D.subMuscleById(rawTarget) && D.subMuscleParent(rawTarget) === muscle) {
+      primaryTarget = rawTarget;
+    } else if (lib && lib.primaryTarget) {
+      primaryTarget = lib.primaryTarget;
+    } else {
+      primaryTarget = rawTarget;
+    }
+    if (!D.subMuscleById(primaryTarget) || D.subMuscleParent(primaryTarget) !== muscle) primaryTarget = fallback;
+    var secondarySource;
+    if (preferRaw && Array.isArray(rawEntry.secondaryMuscles)) {
+      secondarySource = rawEntry.secondaryMuscles;
+    } else if (lib && Array.isArray(lib.secondaryMuscles)) {
+      secondarySource = lib.secondaryMuscles;
+    } else {
+      secondarySource = Array.isArray(rawEntry.secondaryMuscles) ? rawEntry.secondaryMuscles : [];
+    }
+    var secondaryMuscles = secondarySource.slice().filter(function (id) {
+      return D.subMuscleById(id) && id !== primaryTarget;
+    });
+    return { primaryTarget: primaryTarget, secondaryMuscles: secondaryMuscles };
+  }
+
   function sanitizeProgram(raw) {
     if (!raw || !Array.isArray(raw.days) || !raw.days.length) return null;
     var program = {
@@ -116,12 +200,15 @@
         var repMin = clamp(Math.round(num(rawEx.repMin, 8)), 1, 100);
         var repMax = clamp(Math.round(num(rawEx.repMax, 12)), repMin, 100);
         var secondary = lib ? lib.secondary : (Array.isArray(rawEx.secondary) ? rawEx.secondary.filter(function (m) { return !!D.MUSCLE_MAP[m]; }) : []);
+        var targets = targetFields(rawEx, lib, muscle);
         day.exercises.push({
           id: typeof rawEx.id === 'string' ? rawEx.id : uid('ex'),
           exerciseId: lib ? lib.id : (typeof rawEx.exerciseId === 'string' ? rawEx.exerciseId : 'custom'),
           name: lib ? lib.name : (typeof rawEx.name === 'string' ? rawEx.name.slice(0, 80) : 'Exercise'),
           muscle: muscle,
           secondary: secondary,
+          primaryTarget: targets.primaryTarget,
+          secondaryMuscles: targets.secondaryMuscles,
           sets: clamp(Math.round(num(rawEx.sets, 3)), 1, 12),
           repMin: repMin,
           repMax: repMax,
@@ -174,10 +261,19 @@
           entryPrs.push({ label: pr.label.slice(0, 80), kind: pr.kind === 'weight' || pr.kind === 'reps' ? pr.kind : 'e1rm' });
         });
       }
+      var logMuscle = D.MUSCLE_MAP[rawEntry.muscle] ? rawEntry.muscle : (lib ? lib.muscle : 'chest');
+      var logTargets = targetFields(rawEntry, lib, logMuscle, true);
       log.entries.push({
         exerciseId: lib ? lib.id : (rawEntry.exerciseId || 'custom'),
-        name: lib ? lib.name : (typeof rawEntry.name === 'string' ? rawEntry.name.slice(0, 80) : 'Exercise'),
-        muscle: lib ? lib.muscle : (D.MUSCLE_MAP[rawEntry.muscle] ? rawEntry.muscle : 'chest'),
+        name: typeof rawEntry.name === 'string' && rawEntry.name.trim()
+          ? rawEntry.name.trim().slice(0, 80)
+          : (lib ? lib.name : 'Exercise'),
+        muscle: logMuscle,
+        secondary: Array.isArray(rawEntry.secondary)
+          ? rawEntry.secondary.filter(function (m) { return !!D.MUSCLE_MAP[m]; })
+          : (lib ? lib.secondary.slice() : []),
+        primaryTarget: logTargets.primaryTarget,
+        secondaryMuscles: logTargets.secondaryMuscles,
         note: typeof rawEntry.note === 'string' ? rawEntry.note.slice(0, 160) : '',
         sets: sets,
         prs: entryPrs
@@ -233,12 +329,16 @@
           prefilled: !!s.prefilled
         });
       });
+      var activeMuscle = lib ? lib.muscle : (D.MUSCLE_MAP[rawEntry.muscle] ? rawEntry.muscle : 'chest');
+      var activeTargets = targetFields(rawEntry, lib, activeMuscle);
       active.entries.push({
         programExerciseId: rawEntry.programExerciseId || uid('ex'),
         exerciseId: lib ? lib.id : (rawEntry.exerciseId || 'custom'),
         name: lib ? lib.name : (rawEntry.name || 'Exercise'),
-        muscle: lib ? lib.muscle : (D.MUSCLE_MAP[rawEntry.muscle] ? rawEntry.muscle : 'chest'),
+        muscle: activeMuscle,
         secondary: lib ? lib.secondary : [],
+        primaryTarget: activeTargets.primaryTarget,
+        secondaryMuscles: activeTargets.secondaryMuscles,
         targetSets: clamp(Math.round(num(rawEntry.targetSets, Array.isArray(rawEntry.sets) ? rawEntry.sets.length : 3)), 1, 12),
         repMin: clamp(Math.round(num(rawEntry.repMin, 8)), 1, 100),
         repMax: clamp(Math.round(num(rawEntry.repMax, 12)), 1, 100),
@@ -252,7 +352,10 @@
 
   function sanitizeState(raw) {
     var base = defaultState();
-    if (!raw || typeof raw !== 'object') return base;
+    if (!raw || typeof raw !== 'object') {
+      D.setCustomExercises([]);
+      return base;
+    }
 
     var profile = raw.profile || {};
     base.profile.name = typeof profile.name === 'string' ? profile.name.slice(0, 40) : '';
@@ -288,6 +391,9 @@
     });
     base.bodyweightLog = Object.keys(bwMap).sort().map(function (key) { return bwMap[key]; });
 
+    base.customExercises = sanitizeCustomExercises(raw.customExercises);
+    D.setCustomExercises(base.customExercises);
+
     base.program = sanitizeProgram(raw.program);
     base.onboarded = !!(raw.onboarded && base.program);
     base.createdAt = raw.createdAt || base.createdAt;
@@ -314,6 +420,7 @@
       console.warn('FitCheck: could not read saved state.', err);
       state = defaultState();
     }
+    D.setCustomExercises(state.customExercises || []);
     return state;
   }
 
@@ -338,6 +445,7 @@
   function reset() {
     try { localStorage.removeItem(KEY); } catch (err) { /* noop */ }
     state = defaultState();
+    D.setCustomExercises([]);
     return state;
   }
 
@@ -357,6 +465,80 @@
   function setUnits(units) {
     state.settings.units = units === 'lb' ? 'lb' : 'kg';
     save();
+  }
+
+  /* ------------------------------------------------------------------------
+     Custom exercises
+     ------------------------------------------------------------------------ */
+  function getCustomExercises() {
+    return Array.isArray(state.customExercises) ? state.customExercises.slice() : [];
+  }
+
+  function customExerciseById(id) {
+    return getCustomExercises().filter(function (ex) { return ex.id === id; })[0] || null;
+  }
+
+  function addCustomExercise(input) {
+    var ex = sanitizeCustomExercises([input])[0];
+    if (!ex) return null;
+    if (!Array.isArray(state.customExercises)) state.customExercises = [];
+    state.customExercises.push(ex);
+    D.setCustomExercises(state.customExercises);
+    save();
+    return ex;
+  }
+
+  function propagateCustomExercise(ex) {
+    if (!state.program) return;
+    state.program.days.forEach(function (day) {
+      (day.exercises || []).forEach(function (entry) {
+        if (entry.exerciseId === ex.id) applyExerciseSnapshot(entry, ex);
+      });
+    });
+    if (state.activeSession) {
+      (state.activeSession.entries || []).forEach(function (entry) {
+        if (entry.exerciseId === ex.id) applyExerciseSnapshot(entry, ex);
+      });
+    }
+  }
+
+  function updateCustomExercise(id, input) {
+    var list = getCustomExercises();
+    var index = -1;
+    list.forEach(function (ex, i) { if (ex.id === id) index = i; });
+    if (index === -1) return null;
+    var payload = {};
+    Object.keys(input || {}).forEach(function (key) { payload[key] = input[key]; });
+    payload.id = id;
+    var ex = sanitizeCustomExercises([payload])[0];
+    if (!ex) return null;
+    list[index] = ex;
+    state.customExercises = list;
+    D.setCustomExercises(list);
+    propagateCustomExercise(ex);
+    save();
+    return ex;
+  }
+
+  function deleteCustomExercise(id) {
+    var list = getCustomExercises();
+    var exists = list.some(function (ex) { return ex.id === id; });
+    if (!exists) return false;
+    state.customExercises = list.filter(function (ex) { return ex.id !== id; });
+    D.setCustomExercises(state.customExercises);
+    if (state.program) {
+      state.program.days.forEach(function (day) {
+        day.exercises = (day.exercises || []).filter(function (ex) { return ex.exerciseId !== id; });
+      });
+    }
+    if (state.activeSession) {
+      state.activeSession.entries = (state.activeSession.entries || []).filter(function (entry) { return entry.exerciseId !== id; });
+      if (!state.activeSession.entries.length) state.activeSession = null;
+    }
+    if (state.settings.chartExerciseId === id) state.settings.chartExerciseId = '';
+    delete state.exerciseNotes[id];
+    save();
+    return true;
   }
 
   /* ------------------------------------------------------------------------
@@ -404,8 +586,44 @@
     return map;
   }
 
+  function emptySubVolume() {
+    var map = {};
+    D.MUSCLES.forEach(function (m) {
+      D.subMusclesFor(m.id).forEach(function (sub) {
+        map[sub.id] = { id: sub.id, name: sub.name, parent: m.id, primary: 0, secondary: 0, total: 0 };
+      });
+    });
+    return map;
+  }
+
+  function addSubStimulus(map, primaryTarget, secondaryMuscles, count) {
+    if (map[primaryTarget]) map[primaryTarget].primary += count;
+    (secondaryMuscles || []).forEach(function (id) {
+      if (map[id] && id !== primaryTarget) map[id].secondary += count * 0.5;
+    });
+  }
+
+  function attachSubVolume(rows, subMap) {
+    rows.forEach(function (row) {
+      row.subMuscles = D.subMusclesFor(row.id).map(function (sub) {
+        var data = subMap[sub.id];
+        var total = round(data.primary + data.secondary, 1);
+        return {
+          id: sub.id,
+          name: sub.name,
+          primary: round(data.primary, 1),
+          secondary: round(data.secondary, 1),
+          total: total,
+          zero: total <= 0
+        };
+      });
+    });
+    return rows;
+  }
+
   function programVolume(program) {
     var map = emptyVolume();
+    var subMap = emptySubVolume();
     if (!program || !Array.isArray(program.days)) return [];
     program.days.forEach(function (day) {
       (day.exercises || []).forEach(function (ex) {
@@ -414,9 +632,10 @@
         (ex.secondary || []).forEach(function (m) {
           if (map[m] && m !== ex.muscle) map[m].secondary += sets * 0.5;
         });
+        addSubStimulus(subMap, ex.primaryTarget, ex.secondaryMuscles, sets);
       });
     });
-    return D.MUSCLES.map(function (m) {
+    var rows = D.MUSCLES.map(function (m) {
       var row = map[m.id];
       row.primary = round(row.primary, 1);
       row.secondary = round(row.secondary, 1);
@@ -424,6 +643,7 @@
       row.zone = volumeZone(row.total, m);
       return row;
     });
+    return attachSubVolume(rows, subMap);
   }
 
   function volumeZone(total, muscle) {
@@ -784,22 +1004,26 @@
 
   function weeklyMuscleVolume() {
     var map = emptyVolume();
+    var subMap = emptySubVolume();
     var start = startOfWeek(new Date());
     state.workoutHistory.forEach(function (log) {
       if (new Date(log.date) < start) return;
       (log.entries || []).forEach(function (entry) {
         var lib = D.exerciseById(entry.exerciseId);
         var primary = lib ? lib.muscle : entry.muscle;
-        var secondary = lib ? lib.secondary : [];
+        var secondary = lib ? lib.secondary : (entry.secondary || []);
+        var primaryTarget = entry.primaryTarget || (lib && lib.primaryTarget);
+        var secondaryMuscles = entry.secondaryMuscles || (lib && lib.secondaryMuscles) || [];
         var count = workingSets(entry.sets).length;
         if (!count) return;
         if (map[primary]) map[primary].primary += count;
         secondary.forEach(function (m) {
           if (map[m] && m !== primary) map[m].secondary += count * 0.5;
         });
+        addSubStimulus(subMap, primaryTarget, secondaryMuscles, count);
       });
     });
-    return D.MUSCLES.map(function (m) {
+    var rows = D.MUSCLES.map(function (m) {
       var row = map[m.id];
       row.primary = round(row.primary, 1);
       row.secondary = round(row.secondary, 1);
@@ -807,6 +1031,7 @@
       row.zone = volumeZone(row.total, m);
       return row;
     });
+    return attachSubVolume(rows, subMap);
   }
 
   function trackedExercises() {
@@ -903,6 +1128,7 @@
   function isBarbellExercise(exerciseId) {
     var lib = D.exerciseById(exerciseId);
     if (!lib) return false;
+    if (lib.equip === 'barbell') return true;
     if (/barbell/i.test(lib.name)) return true;
     return !!BARBELL_IDS[lib.id];
   }
@@ -966,6 +1192,11 @@
     applyTheme: applyTheme,
     setTheme: setTheme,
     setUnits: setUnits,
+    getCustomExercises: getCustomExercises,
+    customExerciseById: customExerciseById,
+    addCustomExercise: addCustomExercise,
+    updateCustomExercise: updateCustomExercise,
+    deleteCustomExercise: deleteCustomExercise,
     toDisplayWeight: toDisplayWeight,
     toKg: toKg,
     formatWeight: formatWeight,

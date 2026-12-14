@@ -246,11 +246,29 @@
     });
   }
 
+  function equipmentTag(ex) {
+    var labels = {
+      gym: 'Gym',
+      barbell: 'Barbell',
+      dumbbell: 'Dumbbell',
+      cable: 'Cable',
+      machine: 'Machine',
+      bodyweight: 'Bodyweight'
+    };
+    return labels[ex.equip] || 'Other';
+  }
+
   function pickerItem(ex, action, dataAttrs) {
+    var primary = D.subMuscleName(ex.primaryTarget);
     return '<div class="picker-item">' +
       '<div class="picker-main">' +
-        '<div class="picker-name">' + esc(ex.name) + '</div>' +
-        '<div class="picker-meta"><span class="tag">' + esc(D.muscleName(ex.muscle)) + '</span><span class="tag">' + esc(equipTag(ex)) + '</span><span class="tag">' + esc(ex.type) + '</span></div>' +
+        '<div class="picker-name">' + esc(ex.name) + (ex.custom ? '<span class="tag tag-good picker-custom-tag">Custom</span>' : '') + '</div>' +
+        '<div class="picker-meta">' +
+          '<span class="tag">' + esc(D.muscleName(ex.muscle)) + '</span>' +
+          (primary ? '<span class="tag tag-accent">' + esc(primary) + '</span>' : '') +
+          '<span class="tag">' + esc(equipmentTag(ex)) + '</span>' +
+          '<span class="tag">' + esc(ex.type) + '</span>' +
+        '</div>' +
       '</div>' +
       '<button class="btn btn-outline btn-sm" type="button" data-action="' + action + '" ' + dataAttrs + '>' + (action === 'perform-swap' ? 'Swap' : 'Add') + '</button>' +
     '</div>';
@@ -261,27 +279,48 @@
     if (mode === 'swap' && !found) { UI.toast('Exercise not found.', 'bad'); return; }
     var current = found ? found.ex : null;
     var profile = S.get().profile;
-    var allowed = D.EXERCISES.filter(function (ex) {
+    var allowed = D.allExercises().filter(function (ex) {
       return D.equipmentAllows(profile.equipment, ex) && (!current || ex.id !== current.exerciseId);
     });
     var availableMuscles = D.MUSCLES.filter(function (m) {
       return allowed.some(function (ex) { return ex.muscle === m.id; });
     });
+    function refreshAllowed() {
+      allowed = D.allExercises().filter(function (ex) {
+        return D.equipmentAllows(profile.equipment, ex) && (!current || ex.id !== current.exerciseId);
+      });
+    }
     var query = '';
     var muscleFilter = mode === 'swap' && current ? current.muscle : 'all';
+    var targetFilter = 'all';
+    var editingId = '';
+    var pendingDelete = '';
+    var draft = null;
+    var search = null;
+    var muscleSelect = null;
+    var browse = null;
+    var builder = null;
+    var chips = null;
+    var list = null;
+    var modalBody = null;
 
     function candidates() {
       var filtered = allowed.filter(function (ex) {
         if (muscleFilter !== 'all' && ex.muscle !== muscleFilter) return false;
+        if (targetFilter !== 'all' && ex.primaryTarget !== targetFilter) return false;
         if (!query) return true;
-        var haystack = (ex.name + ' ' + D.muscleName(ex.muscle) + ' ' + ex.pattern + ' ' + ex.type).toLowerCase();
+        var haystack = (ex.name + ' ' + D.muscleName(ex.muscle) + ' ' + (D.subMuscleName(ex.primaryTarget) || '') + ' ' + ex.pattern + ' ' + ex.type).toLowerCase();
         return haystack.indexOf(query) > -1;
       });
       if (mode === 'swap') {
+        function swapRank(ex) {
+          if (current && ex.primaryTarget === current.primaryTarget) return 0;
+          if (current && ex.pattern === current.pattern) return 1;
+          return 2;
+        }
         filtered.sort(function (a, b) {
-          var aSame = current && a.pattern === current.pattern ? 0 : 1;
-          var bSame = current && b.pattern === current.pattern ? 0 : 1;
-          if (aSame !== bSame) return aSame - bSame;
+          var rank = swapRank(a) - swapRank(b);
+          if (rank) return rank;
           if (a.type !== b.type) return a.type === 'compound' ? -1 : 1;
           return a.name.localeCompare(b.name);
         });
@@ -297,16 +336,22 @@
     }
 
     function listMarkup() {
-      var list = candidates();
-      if (!list.length) {
-        return '<div class="picker-empty">No matching movements for this equipment. Try a different muscle or search term.</div>';
+      var items = candidates();
+      if (!items.length) {
+        var prefill = search ? search.value.trim() : '';
+        return '<div class="picker-empty">No matching movements for this equipment. Try another muscle, sub-muscle or search term.' +
+          '<div class="picker-empty-action"><button class="btn btn-outline btn-sm" type="button" data-picker-create data-picker-prefill="' + esc(prefill) + '">' +
+            icon('plus', 'icon-sm') + ' Create ' + (prefill ? '“' + esc(prefill) + '”' : 'custom exercise') +
+          '</button></div></div>';
       }
       var html = '';
       var lastGroup = '';
-      list.forEach(function (ex) {
+      items.forEach(function (ex) {
         var group;
         if (mode === 'swap') {
-          group = current && ex.pattern === current.pattern ? 'Similar movement pattern' : 'Same muscle group';
+          if (current && ex.primaryTarget === current.primaryTarget) group = 'Same sub-muscle';
+          else if (current && ex.pattern === current.pattern) group = 'Similar movement pattern';
+          else group = 'Same muscle group';
         } else {
           group = D.muscleName(ex.muscle);
         }
@@ -320,42 +365,349 @@
       return html;
     }
 
-    var body = '<div class="picker-toolbar">' +
-      '<input class="input" type="search" placeholder="Search movements…" data-picker-search aria-label="Search exercises">' +
-      (mode === 'add'
-        ? '<select class="select" data-picker-muscle aria-label="Filter by muscle"><option value="all">All muscles</option>' + availableMuscles.map(function (m) {
-            return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>';
-          }).join('') + '</select>'
-        : '<span class="tag">' + esc(D.muscleName(current.muscle)) + '</span>') +
-    '</div>' +
-    '<div class="picker-list" data-picker-list>' + listMarkup() + '</div>';
+    function chipsMarkup() {
+      if (!muscleFilter || muscleFilter === 'all') return '';
+      var subs = D.subMusclesFor(muscleFilter);
+      if (subs.length < 2) return '';
+      var html = '<button class="filter-pill' + (targetFilter === 'all' ? ' is-active' : '') + '" type="button" data-picker-target="all" aria-pressed="' + (targetFilter === 'all' ? 'true' : 'false') + '">All ' + esc(D.muscleName(muscleFilter)) + '</button>';
+      subs.forEach(function (sub) {
+        var active = targetFilter === sub.id;
+        html += '<button class="filter-pill' + (active ? ' is-active' : '') + '" type="button" data-picker-target="' + esc(sub.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + esc(sub.name) + '</button>';
+      });
+      return html;
+    }
+
+    function refreshChips() {
+      if (!chips) return;
+      chips.innerHTML = chipsMarkup();
+      chips.hidden = !chips.innerHTML;
+    }
+
+    function refreshList() {
+      if (list) list.innerHTML = listMarkup();
+    }
+
+    function startDraft(exercise) {
+      if (exercise) {
+        draft = {
+          name: exercise.name,
+          parent: exercise.muscle,
+          primary: exercise.primaryTarget,
+          secondaryMuscles: (exercise.secondaryMuscles || []).slice(),
+          equip: exercise.equip,
+          type: exercise.type
+        };
+      } else {
+        var parent = muscleFilter === 'all'
+          ? (mode === 'swap' && current ? current.muscle : 'chest')
+          : muscleFilter;
+        var subs = D.subMusclesFor(parent);
+        var prefill = search ? search.value.trim() : '';
+        draft = {
+          name: prefill,
+          parent: parent,
+          primary: subs[0] ? subs[0].id : '',
+          secondaryMuscles: [],
+          equip: 'dumbbell',
+          type: 'compound'
+        };
+      }
+    }
+
+    function customListMarkup() {
+      var custom = S.getCustomExercises();
+      if (!custom.length) {
+        return '<p class="help picker-custom-empty">No custom exercises yet. Saved movements appear beside the built-in library and count toward weekly stimulus.</p>';
+      }
+      return '<div class="picker-custom-list-head"><span class="field-label">Your custom exercises</span><span class="tag">' + custom.length + '</span></div>' +
+        custom.map(function (ex) {
+          if (pendingDelete === ex.id) {
+            return '<div class="picker-custom-row is-confirming">' +
+              '<div class="picker-custom-main"><div class="picker-name">' + esc(ex.name) + '</div><div class="help">Remove from program and library?</div></div>' +
+              '<button class="btn btn-danger btn-sm" type="button" data-picker-custom-confirm="' + esc(ex.id) + '">Remove</button>' +
+              '<button class="btn btn-ghost btn-sm" type="button" data-picker-custom-cancel-delete>Keep</button>' +
+            '</div>';
+          }
+          return '<div class="picker-custom-row">' +
+            '<div class="picker-custom-main"><div class="picker-name">' + esc(ex.name) + '</div>' +
+              '<div class="picker-meta"><span class="tag">' + esc(D.muscleName(ex.muscle)) + '</span><span class="tag tag-accent">' + esc(D.subMuscleName(ex.primaryTarget)) + '</span><span class="tag">' + esc(equipmentTag(ex)) + '</span></div>' +
+            '</div>' +
+            '<button class="btn btn-ghost btn-sm" type="button" data-picker-custom-edit="' + esc(ex.id) + '">' + icon('edit', 'icon-sm') + ' Edit</button>' +
+            '<button class="btn btn-ghost btn-sm" type="button" data-picker-custom-delete="' + esc(ex.id) + '">' + icon('trash', 'icon-sm') + ' Delete</button>' +
+          '</div>';
+        }).join('');
+    }
+
+    function renderBuilder() {
+      if (!builder || !draft) return;
+      var parentOptions = D.MUSCLES.map(function (m) {
+        return '<option value="' + esc(m.id) + '"' + (draft.parent === m.id ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+      }).join('');
+      var primaryOptions = D.subMusclesFor(draft.parent).map(function (sub) {
+        return '<option value="' + esc(sub.id) + '"' + (draft.primary === sub.id ? ' selected' : '') + '>' + esc(sub.name) + '</option>';
+      }).join('');
+      var parentList = [];
+      var currentParent = null;
+      D.MUSCLES.forEach(function (parent) {
+        if (parent.id === draft.parent) currentParent = parent;
+        else parentList.push(parent);
+      });
+      if (currentParent) parentList.unshift(currentParent);
+      var secondaryChips = parentList.map(function (parent) {
+        var subChips = D.subMusclesFor(parent.id).filter(function (sub) { return sub.id !== draft.primary; }).map(function (sub) {
+          var active = draft.secondaryMuscles.indexOf(sub.id) > -1;
+          return '<button class="filter-pill secondary-chip' + (active ? ' is-active' : '') + '" type="button" data-picker-secondary="' + esc(sub.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + esc(sub.name) + '</button>';
+        }).join('');
+        if (!subChips) return '';
+        return '<div class="secondary-group"><span class="secondary-group-label">' + esc(parent.name) + '</span><div class="secondary-chip-row">' + subChips + '</div></div>';
+      }).join('');
+      var equipOptions = ['barbell', 'dumbbell', 'cable', 'machine', 'bodyweight'].map(function (id) {
+        var labels = { barbell: 'Barbell', dumbbell: 'Dumbbell', cable: 'Cable', machine: 'Machine', bodyweight: 'Bodyweight' };
+        return '<option value="' + id + '"' + (draft.equip === id ? ' selected' : '') + '>' + labels[id] + '</option>';
+      }).join('');
+
+      builder.innerHTML = '<div class="picker-builder-head">' +
+          '<div><div class="field-label">' + (editingId ? 'Edit custom exercise' : 'Create custom exercise') + '</div>' +
+            '<p class="help">Custom movements join the same library, swap ranking and weekly stimulus tracker.</p></div>' +
+          '<button class="btn btn-ghost btn-sm" type="button" data-picker-builder-cancel>Back to list</button>' +
+        '</div>' +
+        '<form class="custom-ex-form" data-custom-form>' +
+          '<div class="field"><label for="custom-ex-name">Exercise name</label>' +
+            '<input class="input" id="custom-ex-name" type="text" maxlength="80" placeholder="e.g. Chest-Supported T-Bar Row" value="' + esc(draft.name) + '" data-custom-name>' +
+          '</div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label for="custom-ex-parent">Parent muscle group</label><select class="select" id="custom-ex-parent" data-custom-parent>' + parentOptions + '</select></div>' +
+            '<div class="field"><label for="custom-ex-primary">Primary sub-muscle target</label><select class="select" id="custom-ex-primary" data-custom-primary>' + primaryOptions + '</select></div>' +
+          '</div>' +
+          '<div class="field"><span class="field-label">Secondary muscle(s) <span class="field-optional">optional</span></span>' +
+            '<div class="secondary-groups">' + secondaryChips + '</div>' +
+          '</div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label for="custom-ex-equip">Equipment</label><select class="select" id="custom-ex-equip" data-custom-equip>' + equipOptions + '</select></div>' +
+            '<div class="field"><label for="custom-ex-type">Mechanics</label><select class="select" id="custom-ex-type" data-custom-type>' +
+              '<option value="compound"' + (draft.type === 'compound' ? ' selected' : '') + '>Compound</option>' +
+              '<option value="isolation"' + (draft.type === 'isolation' ? ' selected' : '') + '>Isolation</option>' +
+            '</select></div>' +
+          '</div>' +
+          '<p class="custom-form-error" data-custom-error></p>' +
+          '<div class="custom-form-actions">' +
+            '<button class="btn btn-primary" type="submit">' + (editingId ? 'Update exercise' : 'Save custom exercise') + '</button>' +
+            '<button class="btn btn-ghost" type="button" data-picker-builder-cancel>Cancel</button>' +
+          '</div>' +
+        '</form>' +
+        '<div class="picker-custom-list">' + customListMarkup() + '</div>';
+
+      var nameInput = builder.querySelector('[data-custom-name]');
+      if (nameInput && !editingId) nameInput.focus();
+    }
+
+    function showBuilder() {
+      browse.hidden = true;
+      builder.hidden = false;
+      renderBuilder();
+      if (modalBody) modalBody.scrollTop = 0;
+    }
+
+    function showList() {
+      editingId = '';
+      pendingDelete = '';
+      draft = null;
+      builder.hidden = true;
+      browse.hidden = false;
+      if (modalBody) modalBody.scrollTop = 0;
+      refreshChips();
+      refreshList();
+    }
+
+    function startCreate() {
+      editingId = '';
+      pendingDelete = '';
+      startDraft(null);
+      showBuilder();
+    }
+
+    function startEdit(id) {
+      var ex = S.customExerciseById(id);
+      if (!ex) return;
+      editingId = id;
+      pendingDelete = '';
+      startDraft(ex);
+      showBuilder();
+    }
+
+    var body = '<div data-picker-browse>' +
+        '<div class="picker-head">' +
+          '<p class="help">' + (mode === 'swap' ? 'Same muscle first, then closest sub-muscle and movement pattern.' : 'Only movements available with your selected equipment are shown.') + '</p>' +
+          '<button class="btn btn-outline btn-sm" type="button" data-picker-create>' + icon('plus', 'icon-sm') + ' Create custom exercise</button>' +
+        '</div>' +
+        '<div class="picker-toolbar">' +
+          '<input class="input" type="search" placeholder="Search movements…" data-picker-search aria-label="Search exercises">' +
+          (mode === 'add'
+            ? '<select class="select" data-picker-muscle aria-label="Filter by muscle"><option value="all">All muscles</option>' + availableMuscles.map(function (m) {
+                return '<option value="' + esc(m.id) + '">' + esc(m.name) + '</option>';
+              }).join('') + '</select>'
+            : '<span class="tag">' + esc(D.muscleName(current.muscle)) + '</span>') +
+        '</div>' +
+        '<div class="picker-chips" data-picker-chips hidden></div>' +
+        '<div class="picker-list" data-picker-list>' + listMarkup() + '</div>' +
+      '</div>' +
+      '<div class="picker-builder" data-picker-builder hidden></div>';
 
     UI.openModal({
       title: mode === 'swap' ? 'Swap exercise' : 'Add exercise',
       subtitle: mode === 'swap'
-        ? 'Same muscle, available equipment. Similar patterns are listed first.'
-        : 'Only movements available with your selected equipment are shown.',
+        ? 'Exact sub-muscle matches are ranked first, followed by similar movement patterns.'
+        : 'Filter by muscle group and anatomical target, or create your own movement.',
       size: 'md',
       body: body,
       footer: '<button class="btn btn-ghost" type="button" data-picker-cancel>Cancel</button>',
       onMount: function (modal) {
-        var search = modal.querySelector('[data-picker-search]');
-        var muscleSelect = modal.querySelector('[data-picker-muscle]');
-        var list = modal.querySelector('[data-picker-list]');
-        function refresh() {
-          list.innerHTML = listMarkup();
-        }
+        search = modal.querySelector('[data-picker-search]');
+        muscleSelect = modal.querySelector('[data-picker-muscle]');
+        browse = modal.querySelector('[data-picker-browse]');
+        builder = modal.querySelector('[data-picker-builder]');
+        chips = modal.querySelector('[data-picker-chips]');
+        list = modal.querySelector('[data-picker-list]');
+        modalBody = modal.querySelector('.modal-body');
+        refreshChips();
+
         search.addEventListener('input', function () {
           query = search.value.trim().toLowerCase();
-          refresh();
+          refreshList();
         });
+
         if (muscleSelect) {
           muscleSelect.addEventListener('change', function () {
             muscleFilter = muscleSelect.value;
-            refresh();
+            targetFilter = 'all';
+            refreshChips();
+            refreshList();
           });
         }
+
         modal.querySelector('[data-picker-cancel]').addEventListener('click', function () { UI.closeModal(); });
+
+        modal.addEventListener('click', function (event) {
+          var createBtn = event.target.closest('[data-picker-create]');
+          if (createBtn) {
+            startCreate();
+            return;
+          }
+          var targetBtn = event.target.closest('[data-picker-target]');
+          if (targetBtn) {
+            targetFilter = targetBtn.getAttribute('data-picker-target');
+            refreshChips();
+            refreshList();
+            return;
+          }
+          if (event.target.closest('[data-picker-builder-cancel]')) {
+            showList();
+            return;
+          }
+          var editBtn = event.target.closest('[data-picker-custom-edit]');
+          if (editBtn) {
+            startEdit(editBtn.getAttribute('data-picker-custom-edit'));
+            return;
+          }
+          var deleteBtn = event.target.closest('[data-picker-custom-delete]');
+          if (deleteBtn) {
+            pendingDelete = deleteBtn.getAttribute('data-picker-custom-delete');
+            renderBuilder();
+            return;
+          }
+          if (event.target.closest('[data-picker-custom-cancel-delete]')) {
+            pendingDelete = '';
+            renderBuilder();
+            return;
+          }
+          var confirmBtn = event.target.closest('[data-picker-custom-confirm]');
+          if (confirmBtn) {
+            var deleteId = confirmBtn.getAttribute('data-picker-custom-confirm');
+            S.deleteCustomExercise(deleteId);
+            refreshAllowed();
+            pendingDelete = '';
+            if (editingId === deleteId) {
+              editingId = '';
+              startDraft(null);
+            }
+            renderBuilder();
+            if (FC.app) FC.app.refresh();
+            UI.toast('Custom exercise deleted.', 'good');
+            return;
+          }
+          var secondaryBtn = event.target.closest('[data-picker-secondary]');
+          if (secondaryBtn) {
+            var subId = secondaryBtn.getAttribute('data-picker-secondary');
+            var at = draft.secondaryMuscles.indexOf(subId);
+            if (at > -1) draft.secondaryMuscles.splice(at, 1);
+            else draft.secondaryMuscles.push(subId);
+            var active = draft.secondaryMuscles.indexOf(subId) > -1;
+            secondaryBtn.classList.toggle('is-active', active);
+            secondaryBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          }
+        });
+
+        modal.addEventListener('input', function (event) {
+          if (event.target.matches('[data-custom-name]') && draft) draft.name = event.target.value;
+        });
+
+        modal.addEventListener('change', function (event) {
+          if (!draft) return;
+          if (event.target.matches('[data-custom-parent]')) {
+            draft.parent = event.target.value;
+            var subs = D.subMusclesFor(draft.parent);
+            draft.primary = subs[0] ? subs[0].id : '';
+            draft.secondaryMuscles = draft.secondaryMuscles.filter(function (id) { return id !== draft.primary; });
+            renderBuilder();
+          } else if (event.target.matches('[data-custom-primary]')) {
+            draft.primary = event.target.value;
+            draft.secondaryMuscles = draft.secondaryMuscles.filter(function (id) { return id !== draft.primary; });
+            renderBuilder();
+          } else if (event.target.matches('[data-custom-equip]')) {
+            draft.equip = event.target.value;
+          } else if (event.target.matches('[data-custom-type]')) {
+            draft.type = event.target.value;
+          }
+        });
+
+        modal.addEventListener('submit', function (event) {
+          if (!event.target.matches('[data-custom-form]')) return;
+          event.preventDefault();
+          if (!draft) return;
+          var name = draft.name.trim();
+          var error = modal.querySelector('[data-custom-error]');
+          if (!name) {
+            if (error) error.textContent = 'Give the exercise a name.';
+            return;
+          }
+          var payload = {
+            name: name,
+            muscle: draft.parent,
+            primaryTarget: draft.primary,
+            secondaryMuscles: draft.secondaryMuscles.slice(),
+            equip: draft.equip,
+            type: draft.type
+          };
+          var wasEditing = !!editingId;
+          var saved = editingId
+            ? S.updateCustomExercise(editingId, payload)
+            : S.addCustomExercise(payload);
+          if (!saved) {
+            if (error) error.textContent = 'Could not save that exercise. Check the name and target.';
+            return;
+          }
+          editingId = '';
+          pendingDelete = '';
+          refreshAllowed();
+          query = saved.name.toLowerCase();
+          if (search) search.value = saved.name;
+          muscleFilter = saved.muscle;
+          if (muscleSelect) muscleSelect.value = saved.muscle;
+          targetFilter = 'all';
+          showList();
+          if (FC.app) FC.app.refresh();
+          UI.toast(wasEditing ? 'Custom exercise updated.' : saved.name + ' saved.', 'good');
+        });
       }
     });
   }
@@ -370,6 +722,8 @@
     ex.name = lib.name;
     ex.muscle = lib.muscle;
     ex.secondary = lib.secondary.slice();
+    ex.primaryTarget = lib.primaryTarget;
+    ex.secondaryMuscles = (lib.secondaryMuscles || []).slice();
     if (lib.muscle !== previousMuscle) ex.priority = false;
     S.save();
     UI.closeModal();
@@ -389,6 +743,8 @@
       name: lib.name,
       muscle: lib.muscle,
       secondary: lib.secondary.slice(),
+      primaryTarget: lib.primaryTarget,
+      secondaryMuscles: (lib.secondaryMuscles || []).slice(),
       sets: prescription.sets,
       repMin: prescription.repMin,
       repMax: prescription.repMax,

@@ -37,11 +37,11 @@
   }
 
   function pickExercise(slot, profile, usedWeek, usedDay, rng) {
-    var equipped = D.EXERCISES.filter(function (ex) {
+    var equipped = D.allExercises().filter(function (ex) {
       return ex.muscle === slot.muscle && D.equipmentAllows(profile.equipment, ex);
     });
     if (!equipped.length) {
-      equipped = D.EXERCISES.filter(function (ex) { return ex.muscle === slot.muscle; });
+      equipped = D.allExercises().filter(function (ex) { return ex.muscle === slot.muscle; });
     }
     if (!equipped.length) return null;
 
@@ -126,6 +126,8 @@
       name: selected.name,
       muscle: selected.muscle,
       secondary: selected.secondary.slice(),
+      primaryTarget: selected.primaryTarget,
+      secondaryMuscles: (selected.secondaryMuscles || []).slice(),
       sets: prescription.sets,
       repMin: prescription.repMin,
       repMax: prescription.repMax,
