@@ -152,7 +152,8 @@
     if (!program) return;
     var day = program.days.filter(function (d) { return d.id === dayId; })[0];
     if (!day) return;
-    var ex = day.exercises.filter(function (e) { return e.id === exId; })[0];
+    var index = day.exercises.findIndex(function (e) { return e.id === exId; });
+    var ex = index > -1 ? day.exercises[index] : null;
     if (!ex) return;
     UI.confirm({
       title: 'Remove exercise?',
@@ -160,12 +161,59 @@
       confirmLabel: 'Remove exercise',
       danger: true,
       onConfirm: function () {
+        if (index > 0 && day.exercises[index - 1].supersetNext) day.exercises[index - 1].supersetNext = false;
         day.exercises = day.exercises.filter(function (e) { return e.id !== exId; });
         S.save();
         refresh();
         UI.toast('Exercise removed.');
       }
     });
+  }
+
+  function toggleDeload() {
+    var state = S.get();
+    var active = !!state.activeSession;
+    var enabled = S.setDeload(!S.isDeload());
+    refresh();
+    var message = enabled
+      ? 'Deload week on · about 30% fewer sets and 10% lighter recommended loads.'
+      : 'Deload week off · baseline working sets restored.';
+    if (active) message += ' The current session keeps its logged prescriptions; new sessions use this setting.';
+    UI.toast(message, enabled ? 'good' : '');
+    return state;
+  }
+
+  function toggleProgramSuperset(dayId, exId) {
+    var state = S.get();
+    var program = state.program;
+    if (!program) return;
+    var day = program.days.filter(function (d) { return d.id === dayId; })[0];
+    if (!day) return;
+    var index = day.exercises.findIndex(function (e) { return e.id === exId; });
+    if (index === -1 || index >= day.exercises.length - 1) return;
+    var ex = day.exercises[index];
+    ex.supersetNext = !ex.supersetNext;
+    S.save();
+    refresh();
+    UI.toast(ex.supersetNext ? 'Superset linked.' : 'Superset unlinked.');
+  }
+
+  function toggleSessionSuperset(entryIndex) {
+    var state = S.get();
+    var active = state.activeSession;
+    if (!active || !active.entries[entryIndex] || !active.entries[entryIndex + 1]) return;
+    var entry = active.entries[entryIndex];
+    entry.supersetNext = !entry.supersetNext;
+    if (state.program) {
+      var day = state.program.days.filter(function (d) { return d.id === active.dayId; })[0];
+      if (day) {
+        var programEx = day.exercises.filter(function (ex) { return ex.id === entry.programExerciseId; })[0];
+        if (programEx) programEx.supersetNext = entry.supersetNext;
+      }
+    }
+    S.save();
+    refresh();
+    UI.toast(entry.supersetNext ? 'Superset linked. Alternate one set each.' : 'Superset unlinked.');
   }
 
   function resetAll() {
@@ -367,6 +415,9 @@
       case 'add-exercise': UI.openAddExercise(el.getAttribute('data-day')); return true;
       case 'rename-day': UI.renameDay(el.getAttribute('data-day')); return true;
       case 'remove-exercise': removeExercise(el.getAttribute('data-day'), el.getAttribute('data-ex')); return true;
+      case 'toggle-superset': toggleProgramSuperset(el.getAttribute('data-day'), el.getAttribute('data-ex')); return true;
+      case 'toggle-superset-session': toggleSessionSuperset(parseInt(el.getAttribute('data-entry'), 10)); return true;
+      case 'toggle-deload': toggleDeload(); return true;
       case 'perform-swap':
         UI.swapProgramExercise(el.getAttribute('data-day'), el.getAttribute('data-ex'), el.getAttribute('data-exercise'));
         return true;
@@ -397,6 +448,7 @@
       case 'toggle-warmup': FC.session.toggleWarmup(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10)); return true;
       case 'toggle-plates': FC.session.togglePlates(el); return true;
       case 'add-set': FC.session.addSet(parseInt(el.getAttribute('data-entry'), 10)); return true;
+      case 'alternate-superset': FC.session.alternateSuperset(parseInt(el.getAttribute('data-entry'), 10)); return true;
 
       /* Progress & data */
       case 'view-log': UI.openLogDetails(el.getAttribute('data-log')); return true;

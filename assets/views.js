@@ -155,13 +155,17 @@
     var weekMuscles = S.weeklyMuscleVolume();
     var weekWorkingSets = weekLogs.reduce(function (sum, log) { return sum + S.logSets(log); }, 0);
     var weekVolumeRows = UI.weekVolumeMarkup(weekMuscles);
+    var deload = S.isDeload();
+    var deloadWeeks = S.consecutiveTrainingWeeks();
+    var deloadSuggestion = !deload && deloadWeeks >= 5;
 
     var dayPreview = '';
     if (displayDay) {
       var previewExercises = displayDay.exercises.slice(0, 8);
       dayPreview = previewExercises.map(function (ex) {
+        var previewSets = deload ? S.deloadSets(ex.sets) : ex.sets;
         return '<div class="next-ex"><span class="dot"></span><span class="name">' + esc(ex.name) + '</span>' +
-          '<span class="presc">' + ex.sets + ' × ' + ex.repMin + '–' + ex.repMax + ' · ' + esc(D.muscleName(ex.muscle)) + '</span></div>';
+          '<span class="presc">' + previewSets + ' × ' + ex.repMin + '–' + ex.repMax + ' · ' + esc(D.muscleName(ex.muscle)) + '</span></div>';
       }).join('');
       if (displayDay.exercises.length > previewExercises.length) {
         dayPreview += '<div class="next-ex"><span class="dot"></span><span class="name muted">+' + (displayDay.exercises.length - previewExercises.length) + ' more movements</span><span class="presc"></span></div>';
@@ -172,7 +176,7 @@
       return '<button class="day-chip' + (row.done ? ' is-done' : '') + '" type="button" data-action="start-session" data-day="' + esc(row.day.id) + '" aria-label="Start ' + esc(row.day.name) + '">' +
         '<span class="dc-day">Day ' + (index + 1) + '</span>' +
         '<span class="dc-name">' + esc(row.day.name) + '</span>' +
-        '<span class="dc-mark">' + (row.done ? icon('check', 'icon-sm') : '<span class="mono" style="font-size:.625rem">' + UI.daySets(row.day) + ' sets</span>') + '</span>' +
+        '<span class="dc-mark">' + (row.done ? icon('check', 'icon-sm') : '<span class="mono" style="font-size:.625rem">' + UI.daySets(row.day, deload) + ' sets</span>') + '</span>' +
       '</button>';
     }).join('');
 
@@ -193,6 +197,13 @@
           '<p class="page-sub">' + esc(UI.levelName(state.profile.level)) + ' · ' + esc(UI.goalName(state.profile.goal)) + ' · ' + esc(D.equipmentLabel(state.profile.equipment)) + ' · ' + program.days.length + ' training days</p>',
         '</div>',
         '<div class="page-actions">',
+          '<div class="deload-control">',
+            (deloadSuggestion ? '<span class="deload-hint is-suggest" title="Five or more consecutive logged training weeks">' + deloadWeeks + ' wk streak · deload?</span>' : ''),
+            '<button class="deload-pill' + (deload ? ' is-active' : '') + '" type="button" data-action="toggle-deload" aria-pressed="' + (deload ? 'true' : 'false') + '" title="' + (deload ? 'Deload week is on: recommended sets are reduced by about 30% and loads by about 10%.' : 'Turn on a deload week: about 30% fewer working sets and about 10% lighter loads. Baselines stay intact.') + '">' +
+              '<span class="deload-dot" aria-hidden="true"></span><span>Deload Week</span>' +
+            '</button>',
+            (deload ? '<span class="deload-hint is-on">−30% sets · −10% load</span>' : ''),
+          '</div>',
           '<button class="btn btn-outline" type="button" data-action="navigate" data-view="program">Program</button>',
           '<button class="btn btn-ghost" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>',
         '</div>',
@@ -200,7 +211,7 @@
 
       '<div class="stat-strip">',
         '<div class="stat-cell"><div class="stat-label">Sessions this week</div><div class="stat-value">' + weekLogs.length + ' <small>/ ' + program.days.length + '</small></div></div>',
-        '<div class="stat-cell"><div class="stat-label">Planned working sets</div><div class="stat-value">' + S.plannedSets(program) + ' <small>/ wk</small></div></div>',
+        '<div class="stat-cell"><div class="stat-label">Planned working sets' + (deload ? ' · deload' : '') + '</div><div class="stat-value">' + S.plannedSets(program, deload) + ' <small>/ wk</small></div></div>',
         '<div class="stat-cell"><div class="stat-label">Estimated 1RM PRs</div><div class="stat-value">' + prs.length + ' <small>lifts</small></div></div>',
         '<div class="stat-cell"><div class="stat-label">Weekly streak</div><div class="stat-value">' + streak + ' <small>wk</small></div></div>',
       '</div>',
@@ -229,7 +240,7 @@
                   '<span class="eyebrow">' + (isActive ? 'Session in progress' : 'Recommended next') + '</span>',
                   '<h2 class="next-day">' + esc(displayDay ? displayDay.name : 'Program complete') + '</h2>',
                   '<div class="next-meta">' +
-                    (displayDay ? '<span class="pill">' + displayDay.exercises.length + ' exercises</span><span class="pill">' + UI.estimateMinutes(displayDay) + ' min</span><span class="pill">' + UI.daySets(displayDay) + ' sets</span>' : '') +
+                    (displayDay ? '<span class="pill">' + displayDay.exercises.length + ' exercises</span><span class="pill">' + UI.estimateMinutes(displayDay, deload) + ' min</span><span class="pill">' + UI.daySets(displayDay, deload) + ' sets</span>' : '') +
                   '</div>',
                 '</div>',
                 (isActive ? '<span class="tag tag-accent">' + doneSets + ' / ' + activeTotal + ' sets done</span>' : '<span class="tag">A / B rotation</span>'),
@@ -299,18 +310,20 @@
     if (!program) return renderLanding();
     var volume = S.programVolume(program);
     var next = S.nextDay(program);
+    var deload = S.isDeload();
 
     var dayCards = program.days.map(function (day, dayIndex) {
-      var exerciseRows = day.exercises.map(function (ex, exIndex) {
+      var rowMarkup = day.exercises.map(function (ex, exIndex) {
         var primary = D.muscleName(ex.muscle);
-        return '<div class="ex-row">' +
+        var displaySets = deload ? S.deloadSets(ex.sets) : ex.sets;
+        return '<div class="ex-row"' + (deload ? ' title="Deload week recommends ' + displaySets + ' working sets (baseline ' + ex.sets + ')"' : '') + '>' +
           '<span class="ex-index">' + String(exIndex + 1).padStart(2, '0') + '</span>' +
           '<div>' +
             '<div class="ex-name">' + esc(ex.name) + '</div>' +
-            '<div class="ex-tags"><span class="tag">' + esc(primary) + '</span>' + (ex.priority ? '<span class="tag tag-accent">Priority</span>' : '') + '</div>' +
+            '<div class="ex-tags"><span class="tag">' + esc(primary) + '</span>' + (ex.priority ? '<span class="tag tag-accent">Priority</span>' : '') + (deload ? '<span class="tag tag-accent">Deload</span>' : '') + '</div>' +
           '</div>' +
           '<div class="ex-presc">' +
-            '<span><span class="num">' + ex.sets + ' × ' + ex.repMin + '–' + ex.repMax + '</span> · RIR ' + ex.rir + '</span>' +
+            '<span><span class="num">' + displaySets + ' × ' + ex.repMin + '–' + ex.repMax + '</span> · RIR ' + ex.rir + '</span>' +
             '<span class="rest">rest ' + fmtRest(ex.rest) + '</span>' +
           '</div>' +
           '<div class="ex-actions">' +
@@ -319,6 +332,30 @@
             '<button class="icon-btn square subtle danger" type="button" data-action="remove-exercise" data-day="' + esc(day.id) + '" data-ex="' + esc(ex.id) + '" aria-label="Remove ' + esc(ex.name) + '">' + icon('trash', 'icon-sm') + '</button>' +
           '</div>' +
         '</div>';
+      });
+
+      var linkMarkup = day.exercises.map(function (ex, exIndex) {
+        var following = day.exercises[exIndex + 1];
+        if (!following) return '';
+        var linked = !!ex.supersetNext;
+        var verb = linked ? 'Unlink ' : 'Link ';
+        return '<div class="superset-linkbar' + (linked ? ' is-linked' : '') + '">' +
+          '<button class="superset-btn" type="button" data-action="toggle-superset" data-day="' + esc(day.id) + '" data-ex="' + esc(ex.id) + '" aria-pressed="' + (linked ? 'true' : 'false') + '" aria-label="' + verb + esc(ex.name) + ' and ' + esc(following.name) + ' as a superset" title="' + verb + 'superset">' +
+            icon('link', 'icon-sm') + '<span class="superset-btn-label">' + (linked ? 'Linked' : 'Superset') + '</span>' +
+          '</button>' +
+        '</div>';
+      });
+
+      var groups = S.supersetRanges(day.exercises);
+      var exerciseRows = groups.map(function (group, groupIndex) {
+        var inner = '';
+        for (var i = group.start; i <= group.end; i += 1) {
+          inner += rowMarkup[i];
+          if (i < group.end) inner += linkMarkup[i];
+        }
+        if (group.end > group.start) inner = '<div class="superset-group program-superset">' + inner + '</div>';
+        if (groupIndex < groups.length - 1) inner += linkMarkup[group.end];
+        return inner;
       }).join('');
 
       return '<article class="day-card">' +
@@ -335,7 +372,7 @@
         '</div>' +
         exerciseRows +
         '<div class="add-ex"><button class="btn btn-ghost btn-sm" type="button" data-action="add-exercise" data-day="' + esc(day.id) + '">' + icon('plus', 'icon-sm') + ' Add exercise</button></div>' +
-        '<div class="day-foot"><span>' + UI.daySets(day) + ' working sets</span><span>≈ ' + UI.estimateMinutes(day) + ' min</span></div>' +
+        '<div class="day-foot"><span>' + UI.daySets(day, deload) + ' working sets</span><span>≈ ' + UI.estimateMinutes(day, deload) + ' min</span></div>' +
       '</article>';
     }).join('');
 
@@ -347,6 +384,7 @@
           '<p class="page-sub">' + esc(UI.levelName(state.profile.level)) + ' · ' + esc(UI.goalName(state.profile.goal)) + ' · ' + esc(D.equipmentLabel(state.profile.equipment)) + '. Every prescription is editable.</p>',
         '</div>',
         '<div class="page-actions">',
+          (deload ? '<span class="deload-hint is-on">Deload week active</span>' : ''),
           (next ? '<button class="btn btn-primary" type="button" data-action="start-session" data-day="' + esc(next.id) + '">' + icon('play', 'icon-sm') + ' Start ' + esc(next.name) + '</button>' : ''),
           '<button class="btn btn-outline" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>',
         '</div>',
@@ -360,6 +398,7 @@
           '<div class="volume-rows">' + UI.volumeMarkup(volume) + '</div>',
           '<div class="zone-key"><span><i class="z-low"></i>Low</span><span><i class="z-target"></i>Target</span><span><i class="z-high"></i>High</span></div>',
           '<p class="volume-note">Primary sets count as 1. Secondary stimulus counts as 0.5. The highlighted band is the target hypertrophy range for each muscle.</p>',
+          (deload ? '<p class="volume-note deload-note">Deload week is on: recommended working sets are trimmed by about 30%. This audit still reflects your editable baseline program.</p>' : ''),
         '</aside>',
       '</div>'
     ].join('');

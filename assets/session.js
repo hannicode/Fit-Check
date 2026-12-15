@@ -16,14 +16,18 @@
      Session construction
      ------------------------------------------------------------------------ */
   function buildSession(day) {
+    var deload = S.isDeload();
     var entries = day.exercises.map(function (ex) {
       var last = S.lastEntryForExercise(ex.exerciseId);
       var lastWorking = last ? S.workingSets(last.sets).filter(function (s) { return s.reps > 0; }) : [];
+      var targetSets = deload ? S.deloadSets(ex.sets) : ex.sets;
       var sets = [];
-      for (var i = 0; i < ex.sets; i += 1) {
+      for (var i = 0; i < targetSets; i += 1) {
         var prev = lastWorking.length ? (lastWorking[i] || lastWorking[lastWorking.length - 1]) : null;
+        var weightKg = prev ? prev.weightKg : 0;
+        if (deload && weightKg > 0) weightKg = S.deloadWeightKg(weightKg);
         sets.push({
-          weightKg: prev ? prev.weightKg : 0,
+          weightKg: weightKg,
           reps: 0,
           rir: ex.rir,
           done: false,
@@ -39,7 +43,10 @@
         secondary: (ex.secondary || []).slice(),
         primaryTarget: ex.primaryTarget,
         secondaryMuscles: (ex.secondaryMuscles || []).slice(),
-        targetSets: ex.sets,
+        targetSets: targetSets,
+        baseTargetSets: ex.sets,
+        deload: deload,
+        supersetNext: !!ex.supersetNext,
         repMin: ex.repMin,
         repMax: ex.repMax,
         rir: ex.rir,
@@ -178,6 +185,7 @@
     var active = state.activeSession;
     if (!active) return '';
     var units = state.settings.units;
+    var deloadActive = state.settings.deload || active.entries.some(function (entry) { return !!entry.deload; });
     var totalSets = active.entries.reduce(function (sum, e) {
       return sum + e.sets.filter(function (s) { return !s.warmup; }).length;
     }, 0);
@@ -205,6 +213,17 @@
       var prior = bestMap[entry.exerciseId] || null;
       var note = S.exerciseNote(entry.exerciseId);
       var workingOrdinal = 0;
+      var entryDeload = deloadActive || !!entry.deload;
+      var baseWeight = lastWorking.length ? S.maxWeight(lastWorking) : 0;
+      var deloadSuggested = baseWeight > 0 ? S.deloadWeightKg(baseWeight) : 0;
+      var deloadText = entry.deload && baseWeight
+        ? 'Loads prefilled around 90% of last session. Keep about ' + entry.rir + ' reps in reserve.'
+        : deloadSuggested
+          ? 'Suggested load ≈ ' + S.formatWeight(deloadSuggested) + ' (−10%). Keep about ' + entry.rir + ' reps in reserve.'
+          : 'Use about 90% of your usual load and keep about ' + entry.rir + ' reps in reserve.';
+      var deloadCue = entryDeload
+        ? '<div class="suggest deload">' + icon('trend', 'icon-sm') + '<span><strong>Deload week</strong> · ' + esc(deloadText) + '</span></div>'
+        : '';
 
       var rows = entry.sets.map(function (set, setIndex) {
         var prev;
@@ -241,14 +260,15 @@
         '<div class="ex-block-head">' +
           '<div class="ex-block-title">' +
             '<h3>' + esc(entry.name) + '</h3>' +
-            '<div class="ex-block-presc"><span>' + entry.targetSets + ' × ' + entry.repMin + '–' + entry.repMax + '</span><span>RIR ' + entry.rir + '</span><span>rest ' + UI.fmtRest(entry.rest) + '</span><span class="tag" style="padding:0 5px;font-size:.5625rem">' + esc(D.muscleName(entry.muscle)) + '</span></div>' +
-            (status.lastTop ? '<div class="progression-cue" title="' + esc(status.suggested ? 'Next load around ' + S.formatWeight(status.suggested) : 'Progress the load next session') + '">' + icon('trend', 'icon-sm') + ' ↑ Increase weight next</div>' : '') +
+            '<div class="ex-block-presc"><span>' + entry.targetSets + ' × ' + entry.repMin + '–' + entry.repMax + '</span><span>RIR ' + entry.rir + '</span><span>rest ' + UI.fmtRest(entry.rest) + '</span><span class="tag" style="padding:0 5px;font-size:.5625rem">' + esc(D.muscleName(entry.muscle)) + '</span>' + (entryDeload ? '<span class="tag tag-accent" style="padding:0 5px;font-size:.5625rem">Deload</span>' : '') + '</div>' +
+            (status.lastTop && !entryDeload ? '<div class="progression-cue" title="' + esc(status.suggested ? 'Next load around ' + S.formatWeight(status.suggested) : 'Progress the load next session') + '">' + icon('trend', 'icon-sm') + ' ↑ Increase weight next</div>' : '') +
           '</div>' +
         '</div>' +
         '<div class="ex-note-row">' +
           '<span class="ex-note-label">Cue</span>' +
           '<input class="ex-note-input" type="text" maxlength="160" value="' + esc(note) + '" placeholder="Seat pin #4, control eccentric…" data-exercise-note data-entry="' + entryIndex + '" aria-label="Persistent setup note for ' + esc(entry.name) + '">' +
         '</div>' +
+        deloadCue +
         (status.suggestion ? '<div class="suggest note">' + icon('dots') + '<span>' + esc(status.suggestion.text) + '</span></div>' : '') +
         '<table class="set-table">' +
           '<thead><tr><th>Set</th><th>Previous</th><th>' + (units === 'lb' ? 'Lbs' : 'Kg') + '</th><th>Reps</th><th>RIR</th><th>Done</th></tr></thead>' +
@@ -259,6 +279,37 @@
           '<span class="prev-note">' + (lastWorking.length ? 'Last: ' + esc(UI.fmtDateShort(last.date)) + ' · ' + esc(topSetSummary(lastWorking, units)) : (last ? 'No previous working sets' : 'No previous session')) + '</span>' +
         '</div>' +
       '</article>';
+    });
+
+    var sessionLinkMarkup = active.entries.map(function (entry, entryIndex) {
+      var following = active.entries[entryIndex + 1];
+      if (!following) return '';
+      var linked = !!entry.supersetNext;
+      var verb = linked ? 'Unlink ' : 'Link ';
+      return '<div class="superset-linkbar session-superset-link' + (linked ? ' is-linked' : '') + '">' +
+        '<button class="superset-btn" type="button" data-action="toggle-superset-session" data-entry="' + entryIndex + '" aria-pressed="' + (linked ? 'true' : 'false') + '" aria-label="' + verb + esc(entry.name) + ' and ' + esc(following.name) + ' as a superset" title="' + verb + 'superset">' +
+          icon('link', 'icon-sm') + '<span class="superset-btn-label">' + (linked ? 'Linked' : 'Superset') + '</span>' +
+        '</button>' +
+      '</div>';
+    });
+
+    var sessionGroups = S.supersetRanges(active.entries);
+    var groupedBlocks = sessionGroups.map(function (group, groupIndex) {
+      var inner = '';
+      for (var i = group.start; i <= group.end; i += 1) {
+        inner += blocks[i];
+        if (i < group.end) inner += sessionLinkMarkup[i];
+      }
+      if (group.end > group.start) {
+        inner = '<div class="superset-group session-superset">' +
+          '<div class="superset-hint"><span>' + icon('link', 'icon-sm') + ' Alternate one set each, back-to-back.</span>' +
+            '<button class="btn btn-ghost btn-sm superset-alternate" type="button" data-action="alternate-superset" data-entry="' + group.start + '">' + icon('swap', 'icon-sm') + ' Next set</button>' +
+          '</div>' +
+          inner +
+        '</div>';
+      }
+      if (groupIndex < sessionGroups.length - 1) inner += sessionLinkMarkup[group.end];
+      return inner;
     }).join('');
 
     var navLinks = active.entries.map(function (entry, index) {
@@ -278,6 +329,7 @@
             '<span class="pill">' + doneSets + ' / ' + totalSets + ' working sets</span>' +
             '<span class="pill">' + (doneEntries) + ' / ' + active.entries.length + ' movements started</span>' +
             (livePrCount ? '<span class="pill pr-pill">🏆 ' + livePrCount + ' PR' + (livePrCount > 1 ? 's' : '') + '</span>' : '') +
+            (deloadActive ? '<span class="pill deload-session-pill">' + icon('trend', 'icon-sm') + ' Deload week</span>' : '') +
           '</div>' +
         '</div>' +
         '<div class="session-actions">' +
@@ -288,7 +340,7 @@
 
       '<div class="session-grid">' +
         '<div class="session-list">' +
-          blocks +
+          groupedBlocks +
           '<div class="session-complete-bar">' +
             '<div class="complete-copy">' +
               '<div class="card-kicker">Session control</div>' +
@@ -435,6 +487,45 @@
     if (FC.app) FC.app.refresh();
     var btn = document.querySelector('[data-action="toggle-warmup"][data-entry="' + entryIndex + '"][data-set="' + setIndex + '"]');
     if (btn) btn.focus({ preventScroll: true });
+  }
+
+  function alternateSuperset(entryIndex) {
+    var active = S.get().activeSession;
+    if (!active) return;
+    var group = null;
+    S.supersetRanges(active.entries).forEach(function (range) {
+      if (range.end > range.start && entryIndex >= range.start && entryIndex <= range.end) group = range;
+    });
+    if (!group) {
+      UI.toast('Link two adjacent exercises into a superset first.', 'bad');
+      return;
+    }
+    var maxSets = 0;
+    for (var i = group.start; i <= group.end; i += 1) {
+      maxSets = Math.max(maxSets, active.entries[i].sets.length);
+    }
+    var target = null;
+    for (var s = 0; s < maxSets && !target; s += 1) {
+      for (var e = group.start; e <= group.end; e += 1) {
+        var set = active.entries[e].sets[s];
+        if (set && !set.warmup && !set.done) {
+          target = { entry: e, set: s };
+          break;
+        }
+      }
+    }
+    if (!target) {
+      UI.toast('Superset complete. Nice work.', 'good');
+      return;
+    }
+    var block = document.getElementById('session-entry-' + target.entry);
+    if (block && block.scrollIntoView) block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    var input = document.querySelector('[data-session-field="reps"][data-entry="' + target.entry + '"][data-set="' + target.set + '"]');
+    if (input) {
+      setTimeout(function () {
+        try { input.focus({ preventScroll: true }); } catch (err) { input.focus(); }
+      }, 180);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -754,6 +845,7 @@
     setField: setField,
     toggleSet: toggleSet,
     toggleWarmup: toggleWarmup,
+    alternateSuperset: alternateSuperset,
     addSet: addSet,
     setNote: setNote,
     togglePlates: togglePlates,

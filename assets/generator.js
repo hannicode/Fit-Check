@@ -133,7 +133,8 @@
       repMax: prescription.repMax,
       rir: prescription.rir,
       rest: prescription.rest,
-      priority: !!isPriority
+      priority: !!isPriority,
+      supersetNext: false
     };
   }
 

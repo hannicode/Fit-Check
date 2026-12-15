@@ -13,6 +13,9 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 - **Custom exercises** — build your own movement from the Add/Swap modal with a name, parent group, primary target, optional secondary targets, equipment and mechanics. Custom movements join the pickers, generator, program and weekly stimulus math, and can be edited or deleted in place.
 - **Weekly volume audit** — primary sets count as 1, secondary stimulus as 0.5. Each muscle is plotted against its Low / Target / High hypertrophy range. Expand any muscle row to see its sub-muscle set breakdown; sub-muscles with zero weekly sets are flagged in red.
 - **Session logging** — weight, reps and RIR per set, a PREVIOUS column that shows your last logged performance, pre-filled weights, completion toggles and live PR badges. Tap any set number to mark it as a warm-up; warm-ups never count toward working volume, PRs or progression.
+- **Supersets** — link any two adjacent exercises from the program editor or the live workout. Linked movements sit inside a vertical accent bracket labeled SUPERSET; the session view adds an optional **Next set** control that jumps to the next unfinished set across the pair so you can alternate back-to-back.
+- **Deload week** — a subtle dashboard toggle that trims recommended working sets by about 30% (never below two) and suggests about 10% lighter loads in the active workout. After five or more consecutive logged training weeks the dashboard surfaces a quiet deload cue. Your program baseline is never overwritten, and turning deload off restores it.
+- **Installable offline app** — a web app manifest, standalone display mode and a lightweight service worker cache the shell, styles, scripts and icon. Add FitCheck to your home screen or desktop and keep logging with no network connection.
 - **Persistent exercise cues** — a per-exercise note at the top of every session card (seat setup, pin height, tempo) saves automatically and follows the lift into future sessions.
 - **Plate calculator** — a small per-set popover on barbell movements shows the exact plates needed per side in your current units.
 - **Double progression** — when every working set reaches the top of its rep range at or above the target RIR, the next session shows an increase-weight cue (+2.5 kg compound / +1.25 kg isolation by default).
@@ -50,7 +53,11 @@ Weights are stored internally in kilograms; the interface converts to pounds whe
 ## Project structure
 
 ```
-index.html            App shell, header, icon sprite, modal/toast roots
+index.html            App shell, header, icon sprite, manifest and service-worker registration
+manifest.json         Installable PWA metadata
+sw.js                 Offline asset cache and navigation fallback
+assets/icon.svg       Scalable source icon
+assets/icon-*.png     Raster 180/192/512 icons for iOS and install prompts
 assets/styles.css     Theme tokens, layout and components
 assets/data.js        Exercise library, muscle targets, split blueprints
 assets/store.js       State schema, persistence, volume/progression math

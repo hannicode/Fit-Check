@@ -275,17 +275,20 @@
     '</div>';
   }
 
-  function estimateMinutes(day) {
+  function estimateMinutes(day, deload) {
     if (!day || !day.exercises) return 0;
     var seconds = 480;
     day.exercises.forEach(function (ex) {
-      seconds += ex.sets * (28 + (ex.rest || 0));
+      var sets = deload ? S.deloadSets(ex.sets) : ex.sets;
+      seconds += sets * (28 + (ex.rest || 0));
     });
     return Math.max(15, Math.round(seconds / 60));
   }
 
-  function daySets(day) {
-    return (day.exercises || []).reduce(function (sum, ex) { return sum + (ex.sets || 0); }, 0);
+  function daySets(day, deload) {
+    return (day.exercises || []).reduce(function (sum, ex) {
+      return sum + (deload ? S.deloadSets(ex.sets) : (ex.sets || 0));
+    }, 0);
   }
 
   function defaultPrescription(exercise, profile) {

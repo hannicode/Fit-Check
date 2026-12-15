@@ -750,7 +750,8 @@
       repMax: prescription.repMax,
       rir: prescription.rir,
       rest: prescription.rest,
-      priority: false
+      priority: false,
+      supersetNext: false
     });
     S.save();
     UI.closeModal();

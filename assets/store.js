@@ -6,6 +6,8 @@
   var D = FC.data;
   var KEY = 'fitcheck.state.v1';
   var LB = 2.2046226218;
+  var DELOAD_SET_FACTOR = 0.7;
+  var DELOAD_LOAD_FACTOR = 0.9;
 
   function uid(prefix) {
     return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
@@ -49,7 +51,8 @@
       settings: {
         theme: 'obsidian',
         units: 'kg',
-        chartExerciseId: ''
+        chartExerciseId: '',
+        deload: false
       },
       program: null,
       workoutHistory: [],
@@ -214,7 +217,8 @@
           repMax: repMax,
           rir: clamp(Math.round(num(rawEx.rir, 2)), 0, 5),
           rest: clamp(Math.round(num(rawEx.rest, 90)), 0, 1200),
-          priority: !!rawEx.priority
+          priority: !!rawEx.priority,
+          supersetNext: !!rawEx.supersetNext
         });
       });
       program.days.push(day);
@@ -340,6 +344,9 @@
         primaryTarget: activeTargets.primaryTarget,
         secondaryMuscles: activeTargets.secondaryMuscles,
         targetSets: clamp(Math.round(num(rawEntry.targetSets, Array.isArray(rawEntry.sets) ? rawEntry.sets.length : 3)), 1, 12),
+        baseTargetSets: clamp(Math.round(num(rawEntry.baseTargetSets, num(rawEntry.targetSets, Array.isArray(rawEntry.sets) ? rawEntry.sets.length : 3))), 1, 12),
+        deload: !!rawEntry.deload,
+        supersetNext: !!rawEntry.supersetNext,
         repMin: clamp(Math.round(num(rawEntry.repMin, 8)), 1, 100),
         repMax: clamp(Math.round(num(rawEntry.repMax, 12)), 1, 100),
         rir: clamp(Math.round(num(rawEntry.rir, 2)), 0, 5),
@@ -373,6 +380,7 @@
     base.settings.theme = D.themeById(settings.theme).id;
     base.settings.units = settings.units === 'lb' ? 'lb' : 'kg';
     base.settings.chartExerciseId = typeof settings.chartExerciseId === 'string' ? settings.chartExerciseId.slice(0, 80) : '';
+    base.settings.deload = !!settings.deload;
 
     var notes = raw.exerciseNotes && typeof raw.exerciseNotes === 'object' ? raw.exerciseNotes : {};
     Object.keys(notes).forEach(function (id) {
@@ -453,7 +461,7 @@
     var theme = D.themeById(themeId);
     document.documentElement.setAttribute('data-theme', theme.id);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme.id === 'chalk' ? '#f2f2ed' : theme.id === 'sand' ? '#f1ebe0' : theme.id === 'cobalt' ? '#061120' : '#0a0b0d');
+    if (meta) meta.setAttribute('content', theme.id === 'chalk' ? '#f2f2ed' : theme.id === 'sand' ? '#f1ebe0' : theme.id === 'cobalt' ? '#061120' : '#0c0e12');
     state.settings.theme = theme.id;
   }
 
@@ -465,6 +473,73 @@
   function setUnits(units) {
     state.settings.units = units === 'lb' ? 'lb' : 'kg';
     save();
+  }
+
+  /* ------------------------------------------------------------------------
+     Deload mode
+     ------------------------------------------------------------------------ */
+  function isDeload() {
+    return !!state.settings.deload;
+  }
+
+  function setDeload(enabled) {
+    state.settings.deload = !!enabled;
+    save();
+    return state.settings.deload;
+  }
+
+  function deloadSets(sets) {
+    var baseline = Math.max(1, Math.round(num(sets, 1)));
+    return Math.min(baseline, Math.max(2, Math.round(baseline * DELOAD_SET_FACTOR)));
+  }
+
+  function deloadWeightKg(kg) {
+    var value = num(kg, 0);
+    return value > 0 ? round(value * DELOAD_LOAD_FACTOR, 2) : 0;
+  }
+
+  function weekKey(value) {
+    var d = startOfWeek(value);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  function consecutiveTrainingWeeks() {
+    if (!state.workoutHistory.length) return 0;
+    var weeks = {};
+    var latest = 0;
+    state.workoutHistory.forEach(function (log) {
+      var time = new Date(log.date).getTime();
+      if (!isFinite(time)) return;
+      weeks[weekKey(log.date)] = true;
+      if (time > latest) latest = time;
+    });
+    if (!latest) return 0;
+    var currentWeek = startOfWeek(new Date());
+    var latestWeek = startOfWeek(new Date(latest));
+    var gap = Math.round((currentWeek.getTime() - latestWeek.getTime()) / 604800000);
+    if (gap > 1) return 0;
+    var cursor = startOfWeek(new Date(latest));
+    var count = 0;
+    while (weeks[weekKey(cursor)]) {
+      count += 1;
+      cursor.setDate(cursor.getDate() - 7);
+    }
+    return count;
+  }
+
+  function supersetRanges(items) {
+    var list = Array.isArray(items) ? items : [];
+    var groups = [];
+    var start = 0;
+    for (var i = 0; i < list.length; i += 1) {
+      var linked = !!list[i].supersetNext && i < list.length - 1;
+      if (!linked) {
+        groups.push({ start: start, end: i });
+        start = i + 1;
+      }
+    }
+    if (start < list.length) groups.push({ start: start, end: list.length - 1 });
+    return groups;
   }
 
   /* ------------------------------------------------------------------------
@@ -528,7 +603,10 @@
     D.setCustomExercises(state.customExercises);
     if (state.program) {
       state.program.days.forEach(function (day) {
-        day.exercises = (day.exercises || []).filter(function (ex) { return ex.exerciseId !== id; });
+        var exercises = day.exercises || [];
+        var index = exercises.findIndex(function (ex) { return ex.exerciseId === id; });
+        if (index > 0 && exercises[index - 1].supersetNext) exercises[index - 1].supersetNext = false;
+        day.exercises = exercises.filter(function (ex) { return ex.exerciseId !== id; });
       });
     }
     if (state.activeSession) {
@@ -654,11 +732,11 @@
     return { id: 'target', label: 'Target' };
   }
 
-  function plannedSets(program) {
+  function plannedSets(program, deload) {
     var total = 0;
     if (!program) return 0;
     program.days.forEach(function (day) {
-      (day.exercises || []).forEach(function (ex) { total += num(ex.sets, 0); });
+      (day.exercises || []).forEach(function (ex) { total += deload ? deloadSets(ex.sets) : num(ex.sets, 0); });
     });
     return total;
   }
@@ -1192,6 +1270,12 @@
     applyTheme: applyTheme,
     setTheme: setTheme,
     setUnits: setUnits,
+    isDeload: isDeload,
+    setDeload: setDeload,
+    deloadSets: deloadSets,
+    deloadWeightKg: deloadWeightKg,
+    consecutiveTrainingWeeks: consecutiveTrainingWeeks,
+    supersetRanges: supersetRanges,
     getCustomExercises: getCustomExercises,
     customExerciseById: customExerciseById,
     addCustomExercise: addCustomExercise,
