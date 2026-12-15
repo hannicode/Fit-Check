@@ -591,7 +591,8 @@
 
     var historyEmpty = logs.length
       ? '<div class="logbook-empty-filter" data-logbook-empty hidden><strong>No sessions match that filter.</strong><br>Try a different day or exercise name.</div>'
-      : '<div class="empty-state"><strong>The logbook is empty.</strong><br>Complete a session and every set, PR and volume total will land here.</div>';
+      : '<div class="empty-state"><strong>The logbook is empty.</strong><br>Complete a session and every set, PR and volume total will land here.' +
+          '<div class="empty-actions"><button class="btn btn-ghost btn-sm" type="button" data-action="load-sample-history" title="Populate 4 weeks of example sessions and bodyweight check-ins">' + icon('chart', 'icon-sm') + ' Load Sample History</button></div></div>';
 
     var logFilters = logs.length
       ? '<div class="logbook-filters">' +
@@ -841,6 +842,7 @@
             '<div class="backup-actions">',
               '<button class="btn btn-outline" type="button" data-action="export-data">' + icon('download', 'icon-sm') + ' Export JSON</button>',
               '<button class="btn btn-ghost" type="button" data-action="import-data">' + icon('upload', 'icon-sm') + ' Import JSON</button>',
+              '<button class="btn btn-ghost" type="button" data-action="load-sample-history" title="Populate 4 weeks of example sessions and bodyweight check-ins">' + icon('chart', 'icon-sm') + ' Load Sample History</button>',
             '</div>',
             '<p class="help" style="margin-top:12px">Browser storage can be cleared without warning. Keep a recent backup outside this browser.</p>',
           '</section>',

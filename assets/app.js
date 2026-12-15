@@ -286,6 +286,27 @@
     });
   }
 
+  function loadSampleHistory() {
+    function apply() {
+      var result = S.loadSampleHistory();
+      if (!result) { UI.toast('Could not load sample history.', 'bad'); return; }
+      refresh();
+      UI.toast('Sample history loaded · ' + result.sessions + ' sessions across 4 weeks and ' + result.checkins + ' bodyweight check-ins.', 'good');
+    }
+    var existing = (S.get().workoutHistory || []).length;
+    if (existing) {
+      UI.confirm({
+        title: 'Replace history with sample data?',
+        message: 'This replaces your ' + existing + ' logged session' + (existing === 1 ? '' : 's') + ' with 4 weeks of sample progressive-overload sessions. Your program, settings, exercise cues and active session stay untouched.',
+        confirmLabel: 'Load sample history',
+        danger: true,
+        onConfirm: apply
+      });
+      return;
+    }
+    apply();
+  }
+
   function filterLogbook() {
     var main = document.querySelector('.logbook-main');
     if (!main) return;
@@ -447,6 +468,10 @@
       case 'toggle-set': FC.session.toggleSet(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10)); return true;
       case 'toggle-warmup': FC.session.toggleWarmup(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10)); return true;
       case 'toggle-plates': FC.session.togglePlates(el); return true;
+      case 'copy-prev-set':
+      case 'copy-set-above':
+        FC.session.copyPreviousSet(parseInt(el.getAttribute('data-entry'), 10), parseInt(el.getAttribute('data-set'), 10));
+        return true;
       case 'add-set': FC.session.addSet(parseInt(el.getAttribute('data-entry'), 10)); return true;
       case 'alternate-superset': FC.session.alternateSuperset(parseInt(el.getAttribute('data-entry'), 10)); return true;
 
@@ -456,6 +481,9 @@
       case 'pr-filter': filterPRs(el.getAttribute('data-group'), el); return true;
       case 'log-bodyweight': logBodyweight(); return true;
       case 'delete-bodyweight': deleteBodyweight(el.getAttribute('data-date')); return true;
+      case 'load-sample-history':
+      case 'load-demo-history':
+        loadSampleHistory(); return true;
       case 'export-data': exportData(); return true;
       case 'import-data': {
         var fileInput = document.getElementById('import-file');
@@ -541,12 +569,16 @@
       event.target.blur();
       return;
     }
-    if (event.key === 'Enter' && event.target.matches('input[data-session-field]')) {
+    if (event.key === 'Enter' && event.target.matches('[data-session-field]')) {
       event.preventDefault();
-      var entry = event.target.getAttribute('data-entry');
-      var set = event.target.getAttribute('data-set');
-      var btn = document.querySelector('[data-action="toggle-set"][data-entry="' + entry + '"][data-set="' + set + '"]');
-      if (btn) btn.click();
+      var fields = Array.prototype.slice.call(document.querySelectorAll('[data-session-field]'));
+      var index = fields.indexOf(event.target);
+      if (index > -1 && index < fields.length - 1) {
+        var next = fields[index + 1];
+        try { next.focus({ preventScroll: false }); } catch (err) { next.focus(); }
+      } else if (event.target.blur) {
+        event.target.blur();
+      }
     }
   }
 

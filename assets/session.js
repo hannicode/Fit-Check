@@ -108,6 +108,7 @@
       danger: true,
       onConfirm: function () {
         S.get().activeSession = null;
+        S.clearDraft();
         S.save();
         if (FC.app) FC.app.navigate('dashboard');
         UI.toast('Session discarded.');
@@ -240,8 +241,12 @@
         var toggleLabel = set.warmup
           ? 'Warm-up set. Click to make it a working set.'
           : 'Working set ' + workingOrdinal + '. Click to make it a warm-up set.';
+        var copyLabel = 'Copy set above';
         return '<tr class="set-row' + (set.done ? ' is-done' : '') + (top ? ' is-top' : '') + (isPr ? ' is-pr' : '') + (set.warmup ? ' is-warmup' : '') + '">' +
-          '<td><button class="set-num-btn' + (set.warmup ? ' is-warmup' : '') + '" type="button" data-action="toggle-warmup" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-pressed="' + (set.warmup ? 'true' : 'false') + '" aria-label="' + esc(toggleLabel) + '" title="' + esc(toggleLabel) + '">' + label + '</button>' +
+          '<td><div class="set-index-cell">' +
+            '<button class="set-num-btn' + (set.warmup ? ' is-warmup' : '') + '" type="button" data-action="toggle-warmup" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-pressed="' + (set.warmup ? 'true' : 'false') + '" aria-label="' + esc(toggleLabel) + '" title="' + esc(toggleLabel) + '">' + label + '</button>' +
+            (setIndex > 0 ? '<button class="set-copy-btn" type="button" data-action="copy-prev-set" data-entry="' + entryIndex + '" data-set="' + setIndex + '" aria-label="' + copyLabel + '" title="' + copyLabel + ' — duplicate weight, reps and RIR from the previous set">' + icon('down', 'icon-sm') + '</button>' : '') +
+          '</div>' +
             (isPr ? '<span class="pr-badge">🏆 PR</span>' : '') + '</td>' +
           '<td>' + previousMarkup(prev, units) + '</td>' +
           '<td><div class="weight-cell">' +
@@ -476,6 +481,20 @@
     var entry = parseEntry(entryIndex);
     if (!entry) return;
     S.setExerciseNote(entry.exerciseId, value);
+  }
+
+  function copyPreviousSet(entryIndex, setIndex) {
+    var entry = parseEntry(entryIndex);
+    if (!entry || setIndex < 1) return;
+    var above = entry.sets[setIndex - 1];
+    var target = entry.sets[setIndex];
+    if (!above || !target) return;
+    target.weightKg = above.weightKg || 0;
+    target.reps = above.reps || 0;
+    target.rir = above.rir == null ? entry.rir : above.rir;
+    target.prefilled = false;
+    S.save();
+    if (FC.app) FC.app.refresh();
   }
 
   function toggleWarmup(entryIndex, setIndex) {
@@ -739,6 +758,7 @@
 
     state.workoutHistory.unshift(log);
     state.activeSession = null;
+    S.clearDraft();
     S.save();
     if (FC.app) FC.app.navigate('logbook');
     showSummary(log, prs, progressions, durationSec);
@@ -843,6 +863,7 @@
     start: start,
     render: render,
     setField: setField,
+    copyPreviousSet: copyPreviousSet,
     toggleSet: toggleSet,
     toggleWarmup: toggleWarmup,
     alternateSuperset: alternateSuperset,

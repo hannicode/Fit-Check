@@ -13,6 +13,8 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 - **Custom exercises** — build your own movement from the Add/Swap modal with a name, parent group, primary target, optional secondary targets, equipment and mechanics. Custom movements join the pickers, generator, program and weekly stimulus math, and can be edited or deleted in place.
 - **Weekly volume audit** — primary sets count as 1, secondary stimulus as 0.5. Each muscle is plotted against its Low / Target / High hypertrophy range. Expand any muscle row to see its sub-muscle set breakdown; sub-muscles with zero weekly sets are flagged in red.
 - **Session logging** — weight, reps and RIR per set, a PREVIOUS column that shows your last logged performance, pre-filled weights, completion toggles and live PR badges. Tap any set number to mark it as a warm-up; warm-ups never count toward working volume, PRs or progression.
+- **Auto-saved workout draft** — every in-progress weight, rep, RIR, warm-up toggle and exercise cue is mirrored into the `activeWorkoutDraft` localStorage key as you type. Refreshing, closing the browser or reopening that workout day restores the exact sets automatically; the draft is cleared when you complete and save or discard the session.
+- **Copy set above & Enter flow** — Set 2, Set 3 and later rows have a subtle ↓ button that duplicates weight, reps and RIR from the set directly above. Pressing Enter in Weight, Reps or RIR advances focus to the next field and into the next set.
 - **Supersets** — link any two adjacent exercises from the program editor or the live workout. Linked movements sit inside a vertical accent bracket labeled SUPERSET; the session view adds an optional **Next set** control that jumps to the next unfinished set across the pair so you can alternate back-to-back.
 - **Deload week** — a subtle dashboard toggle that trims recommended working sets by about 30% (never below two) and suggests about 10% lighter loads in the active workout. After five or more consecutive logged training weeks the dashboard surfaces a quiet deload cue. Your program baseline is never overwritten, and turning deload off restores it.
 - **Installable offline app** — a web app manifest, standalone display mode and a lightweight service worker cache the shell, styles, scripts and icon. Add FitCheck to your home screen or desktop and keep logging with no network connection.
@@ -24,6 +26,7 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 - **Bodyweight check-ins** — log a weekly bodyweight entry and watch the trend line update; entries can be deleted individually.
 - **Weekly completed volume** — a collapsible dashboard strip tallies this week's finished working sets per muscle group, using the same primary-1 / secondary-0.5 weighting as the program audit.
 - **Progress** — all performance analytics in one place: estimated 1RM and top working weight per lift, the 8-week volume trace, and filterable personal records showing both heaviest set and best e1RM. JSON backup and restore live at the bottom.
+- **Sample history** — a subtle **Load Sample History** button in Progress → Backup & Restore (and in the empty Logbook) fills in four weeks of realistic progressive-overload sessions plus weekly bodyweight check-ins so you can explore e1RM charts, PR badges and weekly volume bars right away.
 - **Four themes** — Obsidian Telemetry, Chalk & Slate, Warm Sand and Cobalt Lab. Theme and kg/lbs preference persist locally.
 - **Mobile workout mode** — under 768px the header collapses to a 56px bar, navigation moves to a fixed bottom dock with safe-area padding, summary cards stack 2×2, every grid becomes one column, set inputs use 16px decimal keypads, and the finish bar sticks above the dock for one-handed logging.
 
@@ -46,7 +49,7 @@ Then visit `http://localhost:8000`.
 
 ## Data and privacy
 
-Everything is stored in `localStorage` under `fitcheck.state.v1`: program, custom exercises, session history, exercise cues, bodyweight check-ins and settings. There is no backend, analytics or network sync. Browser storage can be cleared at any time, so use **Progress → Backup & restore** to keep a JSON backup.
+Everything is stored in `localStorage` under `fitcheck.state.v1`: program, custom exercises, session history, exercise cues, bodyweight check-ins and settings. The active workout also mirrors its in-progress sets and cues to the companion `activeWorkoutDraft` key for automatic recovery until the session is saved or discarded. There is no backend, analytics or network sync. Browser storage can be cleared at any time, so use **Progress → Backup & restore** to keep a JSON backup.
 
 Weights are stored internally in kilograms; the interface converts to pounds when selected. Estimated 1RM uses the Epley formula.
 

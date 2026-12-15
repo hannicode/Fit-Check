@@ -712,6 +712,14 @@ input[type="number"],
 
 .empty-state strong { color: var(--ink); font-weight: 600; }
 
+.empty-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
 /* --------------------------------------------------------------------------
    Landing
    -------------------------------------------------------------------------- */
@@ -3044,7 +3052,26 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
   transition: color 120ms var(--ease), border-color 120ms var(--ease), background-color 120ms var(--ease);
 }
 
+.set-index-cell { display: flex; align-items: center; gap: 3px; }
 .set-num-btn:hover { border-color: var(--line-strong); color: var(--ink); }
+
+.set-copy-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 23px;
+  height: 27px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--faint);
+  transition: color 120ms var(--ease), border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+
+.set-copy-btn .icon { width: 13px; height: 13px; }
+.set-copy-btn:hover { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.set-copy-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--accent); }
 .set-num-btn.is-warmup {
   color: var(--warn);
   border-color: color-mix(in srgb, var(--warn) 40%, var(--line));
@@ -3561,6 +3588,8 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
   .set-table th, .set-table td { padding-inline: 4px; }
   .set-table th:first-child, .set-table td:first-child { padding-left: 10px; width: 34px; }
   .set-table th:last-child, .set-table td:last-child { padding-right: 10px; width: 38px; }
+  .set-index-cell { flex-direction: column; gap: 2px; }
+  .set-copy-btn { width: 28px; height: 22px; min-height: 22px; }
   .set-prev-rir { display: none; }
   .set-prev { font-size: 0.625rem; }
   .set-input { min-width: 46px; padding: 8px 3px; }

@@ -5,6 +5,7 @@
   var FC = window.FC = window.FC || {};
   var D = FC.data;
   var KEY = 'fitcheck.state.v1';
+  var DRAFT_KEY = 'activeWorkoutDraft';
   var LB = 2.2046226218;
   var DELOAD_SET_FACTOR = 0.7;
   var DELOAD_LOAD_FACTOR = 0.9;
@@ -420,6 +421,79 @@
 
   var state = defaultState();
 
+  function draftSnapshot(active) {
+    var notes = {};
+    (active.entries || []).forEach(function (entry) {
+      if (!entry || !entry.exerciseId) return;
+      var note = exerciseNote(entry.exerciseId);
+      if (note) notes[entry.exerciseId] = note;
+    });
+    return {
+      version: 1,
+      dayId: active.dayId,
+      dayName: active.dayName,
+      startedAt: active.startedAt,
+      updatedAt: new Date().toISOString(),
+      entries: clone(active.entries || []),
+      notes: notes
+    };
+  }
+
+  function writeDraft(active) {
+    if (!active || !Array.isArray(active.entries)) {
+      removeDraft();
+      return false;
+    }
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draftSnapshot(active)));
+      return true;
+    } catch (err) {
+      console.warn('FitCheck: could not save the active workout draft.', err);
+      return false;
+    }
+  }
+
+  function removeDraft() {
+    try { localStorage.removeItem(DRAFT_KEY); } catch (err) { /* noop */ }
+  }
+
+  function readDraft() {
+    try {
+      var raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function restoreDraftOnLoad() {
+    var draft = readDraft();
+    var session = draft ? sanitizeActiveSession(draft) : null;
+    var dayExists = !!(session && state.program && state.program.days.some(function (day) {
+      return day.id === session.dayId;
+    }));
+    if (session && dayExists && (!state.activeSession || state.activeSession.dayId === session.dayId)) {
+      state.activeSession = session;
+      if (draft.notes && typeof draft.notes === 'object') {
+        var notes = draft.notes;
+        (session.entries || []).forEach(function (entry) {
+          var note = typeof notes[entry.exerciseId] === 'string' ? notes[entry.exerciseId].trim().slice(0, 160) : '';
+          if (note) state.exerciseNotes[entry.exerciseId] = note;
+          else delete state.exerciseNotes[entry.exerciseId];
+        });
+      }
+      if (state.activeSession) writeDraft(state.activeSession);
+      return;
+    }
+    if (state.activeSession) {
+      writeDraft(state.activeSession);
+    } else if (draft && !dayExists) {
+      removeDraft();
+    }
+  }
+
   function load() {
     try {
       var raw = localStorage.getItem(KEY);
@@ -429,12 +503,15 @@
       state = defaultState();
     }
     D.setCustomExercises(state.customExercises || []);
+    restoreDraftOnLoad();
     return state;
   }
 
   function save() {
     try {
       localStorage.setItem(KEY, JSON.stringify(state));
+      if (state.activeSession) writeDraft(state.activeSession);
+      else removeDraft();
       return true;
     } catch (err) {
       console.warn('FitCheck: could not save state.', err);
@@ -452,6 +529,7 @@
 
   function reset() {
     try { localStorage.removeItem(KEY); } catch (err) { /* noop */ }
+    removeDraft();
     state = defaultState();
     D.setCustomExercises([]);
     return state;
@@ -1237,6 +1315,224 @@
     };
   }
 
+  /* ------------------------------------------------------------------------
+     Sample history
+     ------------------------------------------------------------------------ */
+  var SAMPLE_BASE_WEIGHT = {
+    'bb-bench': 60, 'incline-bb': 50, 'db-bench': 24, 'machine-press': 45, 'cable-fly': 15,
+    'back-squat': 80, 'front-squat': 60, 'leg-press': 110, 'hack-squat': 70, 'goblet-squat': 24,
+    'db-lunge': 14, 'leg-extension': 40, 'leg-curl': 30, 'seated-leg-curl': 30,
+    'bb-rdl': 70, 'db-rdl': 20, 'hip-thrust': 80, 'standing-calf': 40, 'seated-calf': 30,
+    'ohp-bb': 35, 'db-shoulder-press': 16, 'lateral-raise-db': 8, 'cable-lateral': 7.5,
+    'face-pull': 20, 'rear-delt-fly-db': 8, 'lat-pulldown': 45, 'bb-row': 50, 'db-row': 20,
+    'seated-cable-row': 45, 'chest-supported-row': 20, 'tbar-row': 45, 'machine-row': 45,
+    'straight-arm-pulldown': 20, 'db-pullover': 16, 'bb-curl': 25, 'db-curl': 10,
+    'hammer-curl': 10, 'cable-curl': 15, 'preacher-curl': 20, 'triceps-pushdown': 25,
+    'overhead-cable-ext': 20, 'close-grip-bench': 45, 'skullcrusher': 20, 'db-overhead-ext': 12,
+    'cable-crunch': 20
+  };
+
+  function sampleBaseWeight(ex) {
+    if (SAMPLE_BASE_WEIGHT[ex.exerciseId]) return SAMPLE_BASE_WEIGHT[ex.exerciseId];
+    var lib = D.exerciseById(ex.exerciseId);
+    var equip = lib ? lib.equip : (ex.equip || 'gym');
+    var type = lib ? lib.type : (ex.type || 'compound');
+    var compound = type !== 'isolation';
+    var byMuscle = {
+      quads: compound ? 70 : 35,
+      hamstrings: compound ? 65 : 30,
+      glutes: compound ? 70 : 35,
+      back: compound ? 50 : 22,
+      chest: compound ? 50 : 18,
+      shoulders: compound ? 35 : 10,
+      biceps: 12,
+      triceps: 18,
+      calves: 20,
+      abs: compound ? 10 : 8
+    };
+    if (equip === 'dumbbell') return compound ? 18 : 10;
+    if (equip === 'bodyweight') return compound ? 10 : 5;
+    return byMuscle[ex.muscle] || (compound ? 40 : 12);
+  }
+
+  function sampleDays() {
+    var program = state.program;
+    if (program && Array.isArray(program.days)) {
+      var days = program.days.filter(function (day) {
+        return day && Array.isArray(day.exercises) && day.exercises.length;
+      });
+      if (days.length) return days;
+    }
+    var defs = [
+      { name: 'Sample Full Body A', ids: ['bb-bench', 'bb-row', 'back-squat'] },
+      { name: 'Sample Full Body B', ids: ['ohp-bb', 'lat-pulldown', 'bb-rdl'] },
+      { name: 'Sample Full Body C', ids: ['incline-bb', 'seated-cable-row', 'leg-press'] }
+    ];
+    return defs.map(function (def, dayIndex) {
+      var exercises = def.ids.map(function (id, exIndex) {
+        var lib = D.exerciseById(id);
+        if (!lib) return null;
+        var targets = targetFields({}, lib, lib.muscle);
+        return {
+          id: 'sample-ex-' + dayIndex + '-' + exIndex,
+          exerciseId: lib.id,
+          name: lib.name,
+          muscle: lib.muscle,
+          secondary: (lib.secondary || []).slice(),
+          primaryTarget: targets.primaryTarget,
+          secondaryMuscles: targets.secondaryMuscles,
+          sets: 3,
+          repMin: lib.type === 'isolation' ? 10 : 6,
+          repMax: lib.type === 'isolation' ? 15 : 10,
+          rir: 2,
+          rest: 90,
+          supersetNext: false
+        };
+      }).filter(Boolean);
+      return { id: 'sample-day-' + dayIndex, name: def.name, exercises: exercises };
+    }).filter(function (day) { return day.exercises.length; });
+  }
+
+  function loadSampleHistory() {
+    var days = sampleDays();
+    if (!days.length) return null;
+    var now = new Date();
+    var totalSessions = days.length * 4;
+    var firstWeekStart = startOfWeek(now);
+    firstWeekStart.setDate(firstWeekStart.getDate() - 21);
+    firstWeekStart.setHours(8, 0, 0, 0);
+    var spanMs = Math.max(1, now.getTime() - firstWeekStart.getTime());
+    var priorBest = {};
+    var rawLogs = [];
+
+    for (var k = 0; k < totalSessions; k += 1) {
+      var ageRatio = days.length === 1
+        ? (totalSessions - 1 - k) / 3
+        : 1 - (k / (totalSessions - 1));
+      var finished;
+      if (days.length === 1) {
+        finished = new Date(now.getTime() - (totalSessions - 1 - k) * 7 * 86400000);
+      } else {
+        finished = new Date(now.getTime() - ageRatio * spanMs);
+      }
+      var week = Math.floor(k / days.length);
+      var day = days[k % days.length];
+      var durationMin = 47 + ((k * 7 + 5) % 19);
+      var started = new Date(finished.getTime() - durationMin * 60000);
+      var entries = [];
+      var logPrs = [];
+
+      day.exercises.forEach(function (ex) {
+        var lib = D.exerciseById(ex.exerciseId);
+        var exerciseId = lib ? lib.id : ex.exerciseId;
+        var muscle = lib ? lib.muscle : (D.MUSCLE_MAP[ex.muscle] ? ex.muscle : 'chest');
+        var targets = targetFields(ex, lib, muscle, true);
+        var repMin = clamp(Math.round(num(ex.repMin, lib && lib.type === 'isolation' ? 10 : 6)), 1, 100);
+        var repMax = clamp(Math.round(num(ex.repMax, repMin + 4)), repMin, 100);
+        var targetRir = clamp(Math.round(num(ex.rir, 2)), 0, 5);
+        var setCount = clamp(Math.round(num(ex.sets, 3)), 1, 6);
+        var inc = incrementKg(exerciseId, 'kg');
+        var base = sampleBaseWeight({ exerciseId: exerciseId, muscle: muscle, equip: lib ? lib.equip : ex.equip, type: lib ? lib.type : ex.type });
+        var weightKg = round(base + week * inc, 2);
+        var reps = clamp(repMax - (3 - week), repMin, repMax);
+        var rir = week >= 2 ? targetRir : Math.min(5, targetRir + 1);
+        var sets = [];
+        for (var s = 0; s < setCount; s += 1) {
+          var setReps = week === 3 ? repMax : Math.max(repMin, reps - (s > 0 ? 1 : 0));
+          sets.push({
+            weightKg: weightKg,
+            reps: setReps,
+            rir: week === 3 ? targetRir : rir,
+            warmup: false
+          });
+        }
+        var working = sets.filter(function (set) { return !set.warmup; });
+        var e1rm = bestE1rm(working);
+        var topWeight = maxWeight(working);
+        var topReps = working.reduce(function (max, set) { return Math.max(max, set.reps); }, 0);
+        var prior = priorBest[exerciseId];
+        var entryPrs = [];
+        if (prior && working.length) {
+          if (e1rm > prior.e1rm + 0.05) {
+            entryPrs.push({ label: 'e1RM ' + formatWeight(e1rm), kind: 'e1rm' });
+          }
+          if (topWeight > prior.weight + 0.05 && topWeight > 0) {
+            entryPrs.push({ label: 'Top set ' + formatWeight(topWeight), kind: 'weight' });
+          } else if (!entryPrs.length && topReps > prior.reps && prior.reps > 0) {
+            entryPrs.push({ label: topReps + ' rep set', kind: 'reps' });
+          }
+        }
+        entryPrs.forEach(function (pr) {
+          logPrs.push({ exerciseId: exerciseId, name: lib ? lib.name : ex.name, label: pr.label, kind: pr.kind });
+        });
+        priorBest[exerciseId] = {
+          e1rm: Math.max(prior ? prior.e1rm : 0, e1rm),
+          weight: Math.max(prior ? prior.weight : 0, topWeight),
+          reps: Math.max(prior ? prior.reps : 0, topReps)
+        };
+        entries.push({
+          exerciseId: exerciseId,
+          name: lib ? lib.name : ex.name,
+          muscle: muscle,
+          secondary: lib ? lib.secondary.slice() : (ex.secondary || []).slice(),
+          primaryTarget: targets.primaryTarget,
+          secondaryMuscles: targets.secondaryMuscles,
+          note: exerciseNote(exerciseId),
+          sets: sets,
+          prs: entryPrs
+        });
+      });
+
+      if (!entries.length) continue;
+      rawLogs.push({
+        id: uid('sample-log'),
+        date: finished.toISOString(),
+        dayId: day.id,
+        dayName: day.name,
+        startedAt: started.toISOString(),
+        finishedAt: finished.toISOString(),
+        durationSec: durationMin * 60,
+        prs: logPrs,
+        entries: entries
+      });
+    }
+
+    var logs = [];
+    rawLogs.forEach(function (rawLog) {
+      var clean = sanitizeLog(rawLog);
+      if (clean) logs.push(clean);
+    });
+    if (!logs.length) return null;
+    logs.sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
+    state.workoutHistory = logs;
+
+    var baseBw = clamp(num(state.profile.bodyweightKg, 75), 25, 350);
+    var goal = state.profile.goal;
+    var weeklyChange = goal === 'lose' ? -0.35 : goal === 'gain' ? 0.25 : goal === 'muscle' ? 0.15 : 0.05;
+    var bwMap = {};
+    (state.bodyweightLog || []).forEach(function (entry) {
+      if (entry && entry.date) bwMap[entry.date] = entry;
+    });
+    var checkinCount = 0;
+    for (var w = 0; w < 4; w += 1) {
+      var when = new Date(now.getTime() - (3 - w) * 7 * 86400000);
+      var key = dateKey(when);
+      var jitter = w === 2 ? 0.15 : w === 0 ? -0.1 : 0;
+      var kg = round(clamp(baseBw + weeklyChange * (w - 3) + jitter, 25, 350), 1);
+      if (!key) continue;
+      bwMap[key] = { date: key, kg: kg };
+      checkinCount += 1;
+    }
+    state.bodyweightLog = Object.keys(bwMap).sort().map(function (key) { return bwMap[key]; });
+
+    var tracked = trackedExercises();
+    var chartValid = tracked.some(function (item) { return item.id === state.settings.chartExerciseId; });
+    if (!chartValid) state.settings.chartExerciseId = tracked.length ? tracked[0].id : '';
+
+    save();
+    return { sessions: logs.length, checkins: checkinCount };
+  }
+
   function exportPayload() {
     return {
       app: 'FitCheck',
@@ -1333,6 +1629,10 @@
     isBarbellExercise: isBarbellExercise,
     plateMath: plateMath,
     dateKey: dateKey,
+    readDraft: readDraft,
+    saveDraft: function () { return state.activeSession ? writeDraft(state.activeSession) : false; },
+    clearDraft: removeDraft,
+    loadSampleHistory: loadSampleHistory,
     exportPayload: exportPayload,
     importPayload: importPayload,
     clone: clone
