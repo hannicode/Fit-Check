@@ -3557,24 +3557,67 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
 
-  /* Dialogs sit above the fixed bottom dock; toasts stay on top of dialogs */
+  /* Dialogs render at body level above the fixed bottom dock; toasts stay on top */
   .modal-backdrop {
-    z-index: 1000;
-    padding: 12px;
-    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 9999 !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    padding: 12px !important;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom)) !important;
   }
 
   .modal {
-    max-height: 92vh;
-    max-height: 92dvh;
-    margin: auto;
+    max-height: 92vh !important;
+    max-height: 92dvh !important;
+    margin: auto !important;
   }
 
-  .toast-region { z-index: 1100; }
+  .toast-region { z-index: 10000; }
 
-  /* The footer step dots replace the desktop build-sequence rail on phones */
-  .wizard { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); min-height: 0; }
-  .wizard-rail { display: none; }
+  .mobile-dock { z-index: 50 !important; }
+
+  /* Wizard: the footer step dots replace the desktop build-sequence rail on phones */
+  .modal-fit .modal-body.flush {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow-y: auto !important;
+    position: relative !important;
+  }
+
+  .modal-fit #wizard-root {
+    width: 100% !important;
+    position: static !important;
+    transform: none !important;
+    margin: 0 !important;
+  }
+
+  .modal-fit .wizard {
+    display: flex !important;
+    flex-direction: column !important;
+    grid-template-columns: none !important;
+    grid-template-rows: none !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    position: static !important;
+    transform: none !important;
+    margin: 0 !important;
+  }
+
+  .modal-fit .wizard-rail { display: none !important; }
+
+  .modal-fit .wizard-main,
+  .modal-fit .wizard-content,
+  .modal-fit .wizard-foot {
+    width: 100% !important;
+    position: static !important;
+    transform: none !important;
+    margin: 0 !important;
+    min-width: 0 !important;
+  }
+
+  .modal-fit .wizard-main { flex: 1 1 auto !important; }
 
   /* Compact single-row header */
   .header-inner {

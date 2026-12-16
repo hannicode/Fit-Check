@@ -1,7 +1,7 @@
 /* FitCheck — lightweight offline shell. */
 'use strict';
 
-var CACHE = 'fitcheck-v1';
+var CACHE = 'fitcheck-v2';
 var ASSETS = [
   './',
   'index.html',
@@ -44,6 +44,29 @@ self.addEventListener('activate', function (event) {
   );
 });
 
+function cachePut(request, response) {
+  if (response && response.status === 200 && response.type === 'basic') {
+    var copy = response.clone();
+    caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
+  }
+}
+
+/* Network-first keeps index.html and CSS fresh so layout fixes ship immediately. */
+function networkFirst(request) {
+  return fetch(request).then(function (response) {
+    cachePut(request, response);
+    return response;
+  }).catch(function () {
+    return caches.match(request).then(function (cached) {
+      if (cached) return cached;
+      if (request.mode === 'navigate') return caches.match('index.html');
+      return caches.match(request, { ignoreSearch: true });
+    }).then(function (fallback) {
+      return fallback || Response.error();
+    });
+  });
+}
+
 self.addEventListener('fetch', function (event) {
   var request = event.request;
   if (request.method !== 'GET') return;
@@ -51,14 +74,23 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(request.url);
 
   if (url.origin === self.location.origin) {
+    var path = url.pathname;
+    var isDocument = request.mode === 'navigate' ||
+      request.destination === 'document' ||
+      path === '/' ||
+      /(^|\/)index\.html$/i.test(path);
+    var isStyle = request.destination === 'style' || /\.css$/i.test(path);
+
+    if (isDocument || isStyle) {
+      event.respondWith(networkFirst(request));
+      return;
+    }
+
     event.respondWith(
       caches.match(request).then(function (cached) {
         if (cached) return cached;
         return fetch(request).then(function (response) {
-          if (response && response.status === 200 && response.type === 'basic') {
-            var copy = response.clone();
-            caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
-          }
+          cachePut(request, response);
           return response;
         }).catch(function () {
           if (request.mode === 'navigate') return caches.match('index.html');
