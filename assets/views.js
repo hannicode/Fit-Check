@@ -196,16 +196,17 @@
           '<h1 class="page-title">' + esc(program.name) + '</h1>',
           '<p class="page-sub">' + esc(UI.levelName(state.profile.level)) + ' · ' + esc(UI.goalName(state.profile.goal)) + ' · ' + esc(D.equipmentLabel(state.profile.equipment)) + ' · ' + program.days.length + ' training days</p>',
         '</div>',
-        '<div class="page-actions">',
+        '<div class="page-actions dash-page-actions">',
           '<div class="deload-control">',
             (deloadSuggestion ? '<span class="deload-hint is-suggest" title="Five or more consecutive logged training weeks">' + deloadWeeks + ' wk streak · deload?</span>' : ''),
             '<button class="deload-pill' + (deload ? ' is-active' : '') + '" type="button" data-action="toggle-deload" aria-pressed="' + (deload ? 'true' : 'false') + '" title="' + (deload ? 'Deload week is on: recommended sets are reduced by about 30% and loads by about 10%.' : 'Turn on a deload week: about 30% fewer working sets and about 10% lighter loads. Baselines stay intact.') + '">' +
               '<span class="deload-dot" aria-hidden="true"></span><span>Deload Week</span>' +
             '</button>',
             (deload ? '<span class="deload-hint is-on">−30% sets · −10% load</span>' : ''),
+            '<span class="deload-hint deload-hint-mobile">−30% sets · −10% load</span>',
           '</div>',
-          '<button class="btn btn-outline" type="button" data-action="navigate" data-view="program">Program</button>',
-          '<button class="btn btn-ghost" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>',
+          '<button class="btn btn-outline dash-program-btn" type="button" data-action="navigate" data-view="program">Program</button>',
+          '<button class="btn btn-ghost dash-new-program" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>',
         '</div>',
       '</div>',
 
