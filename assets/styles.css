@@ -3557,6 +3557,25 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
     padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
 
+  /* Dialogs sit above the fixed bottom dock; toasts stay on top of dialogs */
+  .modal-backdrop {
+    z-index: 1000;
+    padding: 12px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .modal {
+    max-height: 92vh;
+    max-height: 92dvh;
+    margin: auto;
+  }
+
+  .toast-region { z-index: 1100; }
+
+  /* The footer step dots replace the desktop build-sequence rail on phones */
+  .wizard { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+  .wizard-rail { display: none; }
+
   /* Compact single-row header */
   .header-inner {
     min-height: 56px;
