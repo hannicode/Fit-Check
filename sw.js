@@ -1,7 +1,7 @@
 /* FitCheck — lightweight offline shell. */
 'use strict';
 
-var CACHE = 'fitcheck-v3';
+var CACHE = 'fitcheck-v4';
 var ASSETS = [
   './',
   'index.html',

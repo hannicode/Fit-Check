@@ -32,7 +32,7 @@
           '<h1 class="hero-title">Train with a plan that can <em>prove itself.</em></h1>',
           '<p class="hero-lede">FitCheck turns weekly volume targets and double progression into a complete, editable training block. Every set is measured. Every number stays in your browser.</p>',
           '<div class="hero-actions">',
-            '<button class="btn btn-primary btn-lg" type="button" data-action="new-program">Build my program ' + icon('arrow') + '</button>',
+            '<button class="btn btn-primary btn-lg" type="button" data-action="new-program">' + icon('plus') + ' Build your first program</button>',
             '<button class="btn btn-outline btn-lg" type="button" data-action="scroll-how">How it works</button>',
           '</div>',
           '<div class="hero-meta">',
@@ -206,7 +206,6 @@
             '<span class="deload-hint deload-hint-mobile">−30% sets · −10% load</span>',
           '</div>',
           '<button class="btn btn-outline dash-program-btn" type="button" data-action="navigate" data-view="program">Program</button>',
-          '<button class="btn btn-ghost dash-new-program" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>',
         '</div>',
       '</div>',
 

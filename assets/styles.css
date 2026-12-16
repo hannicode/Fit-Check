@@ -3411,8 +3411,6 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
   .header-tools { gap: 6px; }
   .theme-btn-label { display: none; }
   .theme-btn { padding: 8px; }
-  .header-cta { padding: 8px 10px; }
-  .header-cta .icon { width: 15px; height: 15px; }
   .dash-grid { grid-template-columns: 1fr; }
   .program-grid { grid-template-columns: 1fr; }
   .volume-panel { position: static; }
@@ -3641,10 +3639,7 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
   .theme-btn-label { display: none; }
   .theme-btn { padding: 0 10px; }
   .unit-btn { min-width: 38px; }
-  .unit-toggle, .theme-btn, .header-cta { min-height: 44px; }
-  .header-cta { min-width: 44px; padding: 0 12px; justify-content: center; }
-  .header-cta .cta-label { display: none; }
-  .header-cta .icon { width: 19px; height: 19px; }
+  .unit-toggle, .theme-btn { min-height: 44px; }
 
   /* Bottom navigation dock */
   .mobile-dock {
@@ -3725,8 +3720,7 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
 
   /* Dashboard hero: the header + handles new programs; deload becomes one full-width card */
   .dash-page-actions { display: block; width: 100%; }
-  .dash-page-actions .dash-program-btn,
-  .dash-page-actions .dash-new-program { display: none !important; }
+  .dash-page-actions .dash-program-btn { display: none !important; }
 
   .dash-page-actions .deload-control {
     display: grid;

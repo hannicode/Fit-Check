@@ -466,10 +466,8 @@
     var state = S.get();
     var nav = document.getElementById('main-nav');
     var dock = document.getElementById('mobile-dock');
-    var newBtn = document.getElementById('new-program-btn');
     if (nav) nav.hidden = !state.program;
     if (dock) dock.hidden = !state.program;
-    if (newBtn) newBtn.hidden = !state.program;
     document.querySelectorAll('.nav-btn, .dock-btn').forEach(function (btn) {
       var active = btn.getAttribute('data-view') === view;
       btn.classList.toggle('is-active', active);
