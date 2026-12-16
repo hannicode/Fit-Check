@@ -6,7 +6,7 @@ A local-first progressive overload gym tracker and hypertrophy logbook — build
 
 ## Preview
 
-![FitCheck Dashboard](./screenshots/dashboard.png)
+![FitCheck Dashboard](dashboard.png)
 
 <!-- Add more screenshots to /screenshots and reference them here. -->
 
