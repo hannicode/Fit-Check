@@ -205,7 +205,6 @@
             (deload ? '<span class="deload-hint is-on">−30% sets · −10% load</span>' : ''),
             '<span class="deload-hint deload-hint-mobile">−30% sets · −10% load</span>',
           '</div>',
-          '<button class="btn btn-outline dash-program-btn" type="button" data-action="navigate" data-view="program">Program</button>',
         '</div>',
       '</div>',
 

@@ -3718,9 +3718,8 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.5; }
 
   .stat-value { font-size: 1.2rem; }
 
-  /* Dashboard hero: the header + handles new programs; deload becomes one full-width card */
+  /* Dashboard hero: the deload toggle becomes one full-width card */
   .dash-page-actions { display: block; width: 100%; }
-  .dash-page-actions .dash-program-btn { display: none !important; }
 
   .dash-page-actions .deload-control {
     display: grid;
