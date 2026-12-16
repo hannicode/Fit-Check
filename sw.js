@@ -1,7 +1,7 @@
 /* FitCheck — lightweight offline shell. */
 'use strict';
 
-var CACHE = 'fitcheck-v5';
+var CACHE = 'fitcheck-v6';
 var ASSETS = [
   './',
   'index.html',
@@ -51,7 +51,7 @@ function cachePut(request, response) {
   }
 }
 
-/* Network-first keeps index.html and CSS fresh so layout fixes ship immediately. */
+/* Network-first keeps HTML, CSS and JS fresh so UI fixes ship immediately. */
 function networkFirst(request) {
   return fetch(request).then(function (response) {
     cachePut(request, response);
@@ -80,8 +80,9 @@ self.addEventListener('fetch', function (event) {
       path === '/' ||
       /(^|\/)index\.html$/i.test(path);
     var isStyle = request.destination === 'style' || /\.css$/i.test(path);
+    var isScript = request.destination === 'script' || /\.js$/i.test(path);
 
-    if (isDocument || isStyle) {
+    if (isDocument || isStyle || isScript) {
       event.respondWith(networkFirst(request));
       return;
     }

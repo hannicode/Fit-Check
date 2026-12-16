@@ -142,6 +142,19 @@
   <script>
     (function () {
       if (!('serviceWorker' in navigator)) return;
+      var hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        /* A newer worker took control. Reload once so freshly cached JS/CSS is used,
+           unless the user is mid-session or staring at a dialog. */
+        if (!hadController || window.__fcSwReloaded) return;
+        if (document.querySelector('.modal-backdrop')) return;
+        try {
+          var state = window.FC && FC.store && FC.store.get();
+          if (state && state.activeSession) return;
+        } catch (err) {}
+        window.__fcSwReloaded = true;
+        window.location.reload();
+      });
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('sw.js').catch(function () {
           /* Offline support is optional; the app still works online. */
