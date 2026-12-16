@@ -21,7 +21,7 @@ Built with HTML, CSS and vanilla JavaScript. No build step, no package manager, 
 - **Persistent exercise cues** — a per-exercise note at the top of every session card (seat setup, pin height, tempo) saves automatically and follows the lift into future sessions.
 - **Plate calculator** — a small per-set popover on barbell movements shows the exact plates needed per side in your current units.
 - **Double progression** — when every working set reaches the top of its rep range at or above the target RIR, the next session shows an increase-weight cue (+2.5 kg compound / +1.25 kg isolation by default).
-- **Complete & save** — timestamped session snapshots with total working sets, total volume and new PRs, stored in the local workout history.
+- **Complete & save** — timestamped session snapshots with total working sets, total volume and new PRs, stored in the local workout history. The completion summary includes a one-click **Copy Summary** button that copies a plain-text recap for sharing. Escape closes any open dialog, and numeric fields ignore negative or invalid input.
 - **Logbook** — a focused training diary. Search or filter the chronological archive by workout day or exercise, expand any entry to inspect every set, see per-exercise PRs, or delete an accidental log. Weekly bodyweight check-ins with a trend line sit alongside it in the sidebar.
 - **Bodyweight check-ins** — log a weekly bodyweight entry and watch the trend line update; entries can be deleted individually.
 - **Weekly completed volume** — a collapsible dashboard strip tallies this week's finished working sets per muscle group, using the same primary-1 / secondary-0.5 weighting as the program audit.

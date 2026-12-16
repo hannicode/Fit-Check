@@ -124,6 +124,32 @@
     return v > 0 ? String(v) : '';
   }
 
+  function sessionStats(active) {
+    var total = 0;
+    var done = 0;
+    var doneEntries = 0;
+    var volume = 0;
+    (active.entries || []).forEach(function (entry) {
+      var sets = entry.sets || [];
+      sets.forEach(function (set) {
+        if (set.warmup) return;
+        total += 1;
+        if (set.done) {
+          done += 1;
+          volume += S.setVolume(set.weightKg, set.reps);
+        }
+      });
+      if (sets.some(function (set) { return set.done && !set.warmup; })) doneEntries += 1;
+    });
+    return {
+      total: total,
+      done: done,
+      doneEntries: doneEntries,
+      volume: volume,
+      percent: total ? Math.round(done / total * 100) : 0
+    };
+  }
+
   function previousMarkup(prev, units) {
     if (!prev) return '<span class="set-prev">—</span>';
     var weight = prev.weightKg > 0 ? S.formatWeight(prev.weightKg, units, false) : 'BW';
@@ -187,21 +213,12 @@
     if (!active) return '';
     var units = state.settings.units;
     var deloadActive = state.settings.deload || active.entries.some(function (entry) { return !!entry.deload; });
-    var totalSets = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.filter(function (s) { return !s.warmup; }).length;
-    }, 0);
-    var doneSets = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.filter(function (s) { return s.done && !s.warmup; }).length;
-    }, 0);
-    var doneEntries = active.entries.reduce(function (sum, e) {
-      return sum + (e.sets.some(function (s) { return s.done && !s.warmup; }) ? 1 : 0);
-    }, 0);
-    var volume = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.reduce(function (inner, s) {
-        return inner + (s.done && !s.warmup ? (s.weightKg || 0) * (s.reps || 0) : 0);
-      }, 0);
-    }, 0);
-    var percent = totalSets ? Math.round(doneSets / totalSets * 100) : 0;
+    var stats = sessionStats(active);
+    var totalSets = stats.total;
+    var doneSets = stats.done;
+    var doneEntries = stats.doneEntries;
+    var volume = stats.volume;
+    var percent = stats.percent;
     var started = new Date(active.startedAt);
     var elapsed = Math.max(0, (Date.now() - started.getTime()) / 1000);
     var bestMap = bestHistory();
@@ -401,14 +418,14 @@
     if (!entry || !entry.sets[setIndex]) return;
     var set = entry.sets[setIndex];
     if (field === 'weight') {
-      set.weightKg = Math.max(0, S.toKg(value, S.get().settings.units));
+      set.weightKg = Math.max(0, S.num(S.toKg(value, S.get().settings.units), 0));
       set.prefilled = false;
       var input = document.querySelector('[data-session-field="weight"][data-entry="' + entryIndex + '"][data-set="' + setIndex + '"]');
       if (input) input.classList.remove('is-prefilled');
     } else if (field === 'reps') {
       set.reps = S.clamp(Math.round(S.num(value, 0)), 0, 100);
     } else if (field === 'rir') {
-      set.rir = S.clamp(Math.round(S.num(value, 2)), 0, 5);
+      set.rir = S.clamp(Math.round(S.num(value, entry.rir == null ? 2 : entry.rir)), 0, 5);
     }
     S.save();
     updateLiveMetrics();
@@ -420,22 +437,11 @@
   function updateLiveMetrics() {
     var active = S.get().activeSession;
     if (!active) return;
-    var total = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.filter(function (s) { return !s.warmup; }).length;
-    }, 0);
-    var done = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.filter(function (s) { return s.done && !s.warmup; }).length;
-    }, 0);
-    var volume = active.entries.reduce(function (sum, e) {
-      return sum + e.sets.reduce(function (inner, s) {
-        return inner + (s.done && !s.warmup ? (s.weightKg || 0) * (s.reps || 0) : 0);
-      }, 0);
-    }, 0);
-    var percent = total ? Math.round(done / total * 100) : 0;
-    document.querySelectorAll('[data-live-sets]').forEach(function (el) { el.textContent = done + ' / ' + total; });
-    document.querySelectorAll('[data-live-volume]').forEach(function (el) { el.textContent = S.formatVolume(volume); });
-    document.querySelectorAll('[data-live-percent]').forEach(function (el) { el.style.width = percent + '%'; });
-    document.querySelectorAll('[data-live-percent-label]').forEach(function (el) { el.textContent = percent; });
+    var stats = sessionStats(active);
+    document.querySelectorAll('[data-live-sets]').forEach(function (el) { el.textContent = stats.done + ' / ' + stats.total; });
+    document.querySelectorAll('[data-live-volume]').forEach(function (el) { el.textContent = S.formatVolume(stats.volume); });
+    document.querySelectorAll('[data-live-percent]').forEach(function (el) { el.style.width = stats.percent + '%'; });
+    document.querySelectorAll('[data-live-percent-label]').forEach(function (el) { el.textContent = stats.percent; });
   }
 
   function toggleSet(entryIndex, setIndex) {
@@ -703,7 +709,7 @@
     }, 0);
     var totalVolume = entries.reduce(function (sum, entry) {
       return sum + entry.sets.reduce(function (inner, s) {
-        return inner + (s.warmup ? 0 : s.weightKg * s.reps);
+        return inner + (s.warmup ? 0 : S.setVolume(s.weightKg, s.reps));
       }, 0);
     }, 0);
 
@@ -787,6 +793,59 @@
     finalizeSession();
   }
 
+  function summaryText(log, grouped) {
+    var lines = [
+      'Workout: ' + log.dayName,
+      'Date: ' + UI.fmtDate(log.date, true),
+      'Total Sets: ' + log.totalSets,
+      'Total Volume: ' + S.formatVolume(log.totalVolume),
+      'PRs:'
+    ];
+    if (grouped && grouped.length) {
+      grouped.forEach(function (group) {
+        lines.push('🏆 ' + group.name + ' — ' + group.labels.join(' · '));
+      });
+    } else {
+      lines.push('None this session');
+    }
+    return lines.join('\n');
+  }
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '0';
+    area.style.left = '-9999px';
+    document.body.appendChild(area);
+    var ok = false;
+    try {
+      area.select();
+      area.setSelectionRange(0, text.length);
+      ok = !!(document.execCommand && document.execCommand('copy'));
+    } catch (err) {
+      ok = false;
+    }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  function copyToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        return navigator.clipboard.writeText(text).then(function () {
+          return true;
+        }, function () {
+          return legacyCopy(text);
+        });
+      } catch (err) {
+        return Promise.resolve(legacyCopy(text));
+      }
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
   function showSummary(log, prs, progressions, durationSec) {
     var grouped = groupPrs(prs);
     var body = '<div class="session-summary-hero"><div class="big">' + log.totalSets + ' working sets</div><div class="muted">logged · ' + esc(S.formatVolume(log.totalVolume)) + ' total volume</div></div>' +
@@ -814,12 +873,33 @@
       size: 'md',
       body: body,
       footer: '<button class="btn btn-outline" type="button" data-summary-close>Close</button>' +
+        '<button class="btn btn-outline" type="button" data-summary-copy>Copy Summary</button>' +
         '<button class="btn btn-primary" type="button" data-summary-logbook>Open logbook ' + icon('arrow') + '</button>',
       onMount: function (modal) {
+        var copyBtn = modal.querySelector('[data-summary-copy]');
+        var resetTimer = null;
         modal.querySelector('[data-summary-close]').addEventListener('click', function () { UI.closeModal(); });
         modal.querySelector('[data-summary-logbook]').addEventListener('click', function () {
           UI.closeModal();
           if (FC.app) FC.app.navigate('logbook');
+        });
+        copyBtn.addEventListener('click', function () {
+          copyToClipboard(summaryText(log, grouped)).then(function (ok) {
+            if (!ok) {
+              UI.toast('Could not copy workout summary.', 'bad');
+              return;
+            }
+            copyBtn.textContent = 'Copied!';
+            copyBtn.classList.add('is-copied');
+            if (resetTimer) clearTimeout(resetTimer);
+            resetTimer = setTimeout(function () {
+              if (copyBtn.isConnected) {
+                copyBtn.textContent = 'Copy Summary';
+                copyBtn.classList.remove('is-copied');
+              }
+              resetTimer = null;
+            }, 1800);
+          });
         });
       }
     });

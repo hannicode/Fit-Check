@@ -16,6 +16,18 @@
 
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
 
+  function storageRead(key) {
+    try { return localStorage.getItem(key); } catch (err) { return null; }
+  }
+
+  function storageWrite(key, value) {
+    try { localStorage.setItem(key, value); return true; } catch (err) { return false; }
+  }
+
+  function storageRemove(key) {
+    try { localStorage.removeItem(key); } catch (err) { /* noop */ }
+  }
+
   function num(value, fallback) {
     var n;
     if (typeof value === 'number') n = value;
@@ -24,12 +36,14 @@
   }
 
   function clamp(value, min, max) {
-    return Math.min(max, Math.max(min, value));
+    var n = num(value, min);
+    return Math.min(max, Math.max(min, n));
   }
 
   function round(value, decimals) {
+    var n = num(value, 0);
     var factor = Math.pow(10, decimals == null ? 1 : decimals);
-    return Math.round(value * factor) / factor;
+    return Math.round(n * factor) / factor;
   }
 
   function defaultState() {
@@ -291,7 +305,7 @@
     log.entries.forEach(function (entry) {
       entry.sets.forEach(function (s) {
         if (s.warmup) return;
-        derivedVolume += s.weightKg * s.reps;
+        derivedVolume += setVolume(s.weightKg, s.reps);
         derivedSets += 1;
       });
     });
@@ -395,7 +409,7 @@
       if (!entry) return;
       var key = dateKey(entry.date);
       var rawKg = num(entry.kg, 0);
-      if (!key || !rawKg) return;
+      if (!key || !(rawKg > 0)) return;
       bwMap[key] = { date: key, kg: round(clamp(rawKg, 25, 350), 2) };
     });
     base.bodyweightLog = Object.keys(bwMap).sort().map(function (key) { return bwMap[key]; });
@@ -445,7 +459,10 @@
       return false;
     }
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(draftSnapshot(active)));
+      if (!storageWrite(DRAFT_KEY, JSON.stringify(draftSnapshot(active)))) {
+        console.warn('FitCheck: could not save the active workout draft.');
+        return false;
+      }
       return true;
     } catch (err) {
       console.warn('FitCheck: could not save the active workout draft.', err);
@@ -454,12 +471,12 @@
   }
 
   function removeDraft() {
-    try { localStorage.removeItem(DRAFT_KEY); } catch (err) { /* noop */ }
+    storageRemove(DRAFT_KEY);
   }
 
   function readDraft() {
     try {
-      var raw = localStorage.getItem(DRAFT_KEY);
+      var raw = storageRead(DRAFT_KEY);
       if (!raw) return null;
       var parsed = JSON.parse(raw);
       return parsed && typeof parsed === 'object' ? parsed : null;
@@ -496,7 +513,7 @@
 
   function load() {
     try {
-      var raw = localStorage.getItem(KEY);
+      var raw = storageRead(KEY);
       state = raw ? sanitizeState(JSON.parse(raw)) : defaultState();
     } catch (err) {
       console.warn('FitCheck: could not read saved state.', err);
@@ -509,7 +526,10 @@
 
   function save() {
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
+      if (!storageWrite(KEY, JSON.stringify(state))) {
+        console.warn('FitCheck: could not save state.');
+        return false;
+      }
       if (state.activeSession) writeDraft(state.activeSession);
       else removeDraft();
       return true;
@@ -528,7 +548,7 @@
   }
 
   function reset() {
-    try { localStorage.removeItem(KEY); } catch (err) { /* noop */ }
+    storageRemove(KEY);
     removeDraft();
     state = defaultState();
     D.setCustomExercises([]);
@@ -700,14 +720,23 @@
   /* ------------------------------------------------------------------------
      Units
      ------------------------------------------------------------------------ */
+  function kgToLb(kg) {
+    return num(kg, 0) * LB;
+  }
+
+  function lbToKg(lb) {
+    return num(lb, 0) / LB;
+  }
+
   function toDisplayWeight(kg, units) {
-    var value = (units || state.settings.units) === 'lb' ? kg * LB : kg;
+    var n = num(kg, 0);
+    var value = (units || state.settings.units) === 'lb' ? kgToLb(n) : n;
     return round(value, 1);
   }
 
   function toKg(value, units) {
     var n = num(value, 0);
-    return round((units || state.settings.units) === 'lb' ? n / LB : n, 2);
+    return round((units || state.settings.units) === 'lb' ? lbToKg(n) : n, 2);
   }
 
   function formatWeight(kg, units, withUnit) {
@@ -721,7 +750,8 @@
 
   function formatVolume(kg, units) {
     var u = units || state.settings.units;
-    var value = u === 'lb' ? kg * LB : kg;
+    var n = Math.max(0, num(kg, 0));
+    var value = u === 'lb' ? kgToLb(n) : n;
     var rounded = Math.round(value);
     return rounded.toLocaleString('en-US') + ' ' + (u === 'lb' ? 'lb' : 'kg');
   }
@@ -834,6 +864,10 @@
     return (sets || []).filter(isWorkingSet);
   }
 
+  function setVolume(weightKg, reps) {
+    return Math.max(0, num(weightKg, 0)) * Math.max(0, num(reps, 0));
+  }
+
   function lastEntryForExercise(exerciseId) {
     var logs = sortedLogsDesc();
     for (var i = 0; i < logs.length; i += 1) {
@@ -853,9 +887,11 @@
   }
 
   function estimated1RM(weightKg, reps) {
-    if (!weightKg || !reps) return 0;
-    if (reps === 1) return weightKg;
-    return weightKg * (1 + reps / 30);
+    var weight = Math.max(0, num(weightKg, 0));
+    var count = Math.max(0, num(reps, 0));
+    if (!weight || !count) return 0;
+    if (count === 1) return weight;
+    return weight * (1 + count / 30);
   }
 
   function bestE1rm(sets) {
@@ -1013,7 +1049,7 @@
     (log.entries || []).forEach(function (entry) {
       (entry.sets || []).forEach(function (s) {
         if (s.warmup) return;
-        vol += num(s.weightKg, 0) * num(s.reps, 0);
+        vol += setVolume(s.weightKg, s.reps);
       });
     });
     return vol;
@@ -1103,7 +1139,7 @@
     var tdee = bmr * factor;
     var calories = Math.round((tdee + num(goal.surplus, 0)) / 10) * 10;
     var proteinFactor = num(goal.proteinLb, 0.9);
-    var protein = Math.round(bw * LB * proteinFactor);
+    var protein = Math.round(kgToLb(bw) * proteinFactor);
     var fat = Math.round(bw * 0.8);
     var carbs = Math.max(0, Math.round((calories - protein * 4 - fat * 9) / 4));
     return {
@@ -1260,7 +1296,7 @@
   function logBodyweight(date, kg) {
     var key = dateKey(date) || dateKey(new Date());
     var raw = num(kg, 0);
-    if (!key || !raw) return null;
+    if (!key || !(raw > 0)) return null;
     var entry = { date: key, kg: round(clamp(raw, 25, 350), 2) };
     state.bodyweightLog = state.bodyweightLog.filter(function (e) { return e.date !== key; });
     state.bodyweightLog.push(entry);
@@ -1577,6 +1613,8 @@
     addCustomExercise: addCustomExercise,
     updateCustomExercise: updateCustomExercise,
     deleteCustomExercise: deleteCustomExercise,
+    kgToLb: kgToLb,
+    lbToKg: lbToKg,
     toDisplayWeight: toDisplayWeight,
     toKg: toKg,
     formatWeight: formatWeight,
@@ -1591,6 +1629,7 @@
     lastEntryForExercise: lastEntryForExercise,
     isWorkingSet: isWorkingSet,
     workingSets: workingSets,
+    setVolume: setVolume,
     estimated1RM: estimated1RM,
     bestE1rm: bestE1rm,
     topSet: topSet,

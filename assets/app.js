@@ -3,7 +3,6 @@
   'use strict';
 
   var FC = window.FC = window.FC || {};
-  var D = FC.data;
   var S = FC.store;
   var UI = FC.ui;
 
@@ -255,7 +254,7 @@
     var dateEl = document.getElementById('bw-date');
     if (!weightEl) return;
     var display = S.num(weightEl.value, 0);
-    if (!display) {
+    if (!isFinite(display) || display <= 0) {
       UI.toast('Enter a bodyweight first.', 'bad');
       weightEl.focus();
       return;
@@ -505,8 +504,21 @@
     if (handleAction(el, event)) event.preventDefault();
   }
 
+  function sanitizeNumericInput(target) {
+    if (!target || !target.matches || !target.matches('input[type="number"]')) return;
+    if (target.validity && target.validity.badInput) {
+      target.value = '';
+      return;
+    }
+    if (target.value === '') return;
+    if (target.value.trim().charAt(0) === '-') { target.value = ''; return; }
+    var parsed = S.num(target.value, null);
+    if (parsed == null || parsed < 0) target.value = '';
+  }
+
   function onDocumentInput(event) {
     var target = event.target;
+    sanitizeNumericInput(target);
     if (target.matches('[data-session-field]')) {
       FC.session.setField(
         parseInt(target.getAttribute('data-entry'), 10),
@@ -539,6 +551,7 @@
 
   function onDocumentChange(event) {
     var target = event.target;
+    sanitizeNumericInput(target);
     if (target.matches('[data-session-field]')) {
       FC.session.setField(
         parseInt(target.getAttribute('data-entry'), 10),
@@ -559,6 +572,12 @@
   }
 
   function onDocumentKeydown(event) {
+    var target = event.target;
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && target && target.matches && target.matches('input[type="number"]') &&
+      (event.key === '-' || event.key === '+' || event.key === 'e' || event.key === 'E')) {
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'Enter' && event.target.id === 'bw-weight') {
       event.preventDefault();
       logBodyweight();

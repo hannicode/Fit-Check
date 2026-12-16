@@ -25,10 +25,6 @@
     return ex ? { day: day, ex: ex } : null;
   }
 
-  function equipTag(ex) {
-    return ex.equip === 'gym' ? 'Gym' : ex.equip === 'dumbbell' ? 'Dumbbells' : 'Bodyweight';
-  }
-
   function themeSettingsCard(theme, selected) {
     return '<button class="theme-card' + (selected ? ' is-selected' : '') + '" type="button" data-action="set-theme" data-theme-card="' + esc(theme.id) + '" data-theme="' + esc(theme.id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
       '<span class="swatches" aria-hidden="true">' + theme.swatches.map(function (c) { return '<span style="background:' + esc(c) + '"></span>'; }).join('') + '</span>' +
@@ -74,7 +70,8 @@
     var state = S.get();
     var p = state.profile;
     if (field === 'bodyweight') {
-      p.bodyweightKg = S.clamp(S.toKg(value, state.settings.units) || 75, 25, 350);
+      var kg = S.toKg(value, state.settings.units);
+      p.bodyweightKg = S.clamp(kg > 0 ? kg : 75, 25, 350);
     } else if (field === 'heightCm') {
       p.heightCm = S.clamp(Math.round(S.num(value, p.heightCm || 175)), 120, 250);
     } else if (field === 'heightFt' || field === 'heightIn') {
@@ -206,7 +203,7 @@
       '<div class="field" style="margin-bottom:12px">' +
         '<label for="edit-rest">Rest prescription (seconds)</label>' +
         '<input class="input num" id="edit-rest" name="rest" type="number" min="0" max="1200" step="15" value="' + ex.rest + '">' +
-        '<p class="help">Shown in the routine as ' + fmtRest(ex.rest) + ' rest. FitCheck does not run a countdown timer.</p>' +
+        '<p class="help">Shown in the routine as ' + fmtRest(ex.rest) + ' rest.</p>' +
       '</div>' +
       '<p class="help" id="edit-error" style="color:var(--bad);min-height:1.2em"></p>' +
     '</form>';
@@ -223,14 +220,19 @@
         modal.querySelector('#exercise-edit-form').addEventListener('submit', function (event) {
           event.preventDefault();
           var form = event.currentTarget;
+          var error = modal.querySelector('#edit-error');
+          if (!form.sets.value.trim() || !form.repMin.value.trim() || !form.repMax.value.trim() || !form.rest.value.trim()) {
+            error.textContent = 'Fill in every numeric field with a valid value.';
+            return;
+          }
           var sets = Math.round(S.num(form.sets.value, 0));
           var repMin = Math.round(S.num(form.repMin.value, 0));
           var repMax = Math.round(S.num(form.repMax.value, 0));
           var rir = Math.round(S.num(form.rir.value, 2));
           var rest = Math.round(S.num(form.rest.value, 0));
-          var error = modal.querySelector('#edit-error');
           if (sets < 1 || sets > 12) { error.textContent = 'Sets must be between 1 and 12.'; return; }
-          if (repMin < 1 || repMax < repMin) { error.textContent = 'Rep max must be greater than or equal to rep min.'; return; }
+          if (repMin < 1 || repMin > 100) { error.textContent = 'Rep min must be between 1 and 100.'; return; }
+          if (repMax < repMin || repMax > 100) { error.textContent = 'Rep max must be between rep min and 100.'; return; }
           if (rest < 0 || rest > 1200) { error.textContent = 'Rest must be 0–1200 seconds.'; return; }
           ex.sets = sets;
           ex.repMin = repMin;

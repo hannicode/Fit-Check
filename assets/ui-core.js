@@ -320,7 +320,7 @@
 
   function chartMarkup(series) {
     var units = S.get().settings.units;
-    var values = series.map(function (w) { return units === 'lb' ? w.volume * 2.2046226218 : w.volume; });
+    var values = series.map(function (w) { return units === 'lb' ? S.kgToLb(w.volume) : w.volume; });
     var max = Math.max(1, Math.max.apply(null, values));
     return '<div class="bar-chart" role="img" aria-label="Weekly training volume for the last ' + series.length + ' weeks">' +
       series.map(function (week, i) {

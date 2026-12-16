@@ -260,7 +260,7 @@
     if (value === '') return;
     if (field === 'bodyweight') {
       var kg = S.toKg(value, draft.weightUnit);
-      draft.bodyweightKg = S.clamp(kg || 75, 25, 350);
+      draft.bodyweightKg = S.clamp(kg > 0 ? kg : 75, 25, 350);
     } else if (field === 'heightCm') {
       draft.heightCm = S.clamp(Math.round(S.num(value, draft.heightCm || 175)), 120, 250);
     } else if (field === 'heightFt' || field === 'heightIn') {

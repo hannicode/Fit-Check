@@ -502,8 +502,7 @@
     var latestBw = S.latestBodyweight();
     var previousBw = bwSeries.length > 1 ? bwSeries[bwSeries.length - 2] : null;
     var bwPoints = bwSeries.map(function (item) {
-      var value = units === 'lb' ? item.kg * 2.2046226218 : item.kg;
-      value = Math.round(value * 10) / 10;
+      var value = S.toDisplayWeight(item.kg, units);
       return {
         value: value,
         label: UI.fmtDateShort(item.date),
@@ -607,8 +606,7 @@
 
     var bwDeltaMarkup = '—';
     if (bwDelta != null) {
-      var deltaDisplay = units === 'lb' ? bwDelta * 2.2046226218 : bwDelta;
-      var deltaRounded = Math.round(deltaDisplay * 10) / 10;
+      var deltaRounded = S.toDisplayWeight(bwDelta, units);
       bwDeltaMarkup = (deltaRounded > 0 ? '+' : '') + formatAxisValue(deltaRounded) + ' ' + unitLabel;
     }
 
@@ -686,7 +684,7 @@
     var units = state.settings.units;
     var unitLabel = units === 'lb' ? 'lb' : 'kg';
     var total = S.totalVolume();
-    var totalDisplay = units === 'lb' ? total * 2.2046226218 : total;
+    var totalDisplay = units === 'lb' ? S.kgToLb(total) : total;
 
     var tracked = S.trackedExercises();
     var chartId = state.settings.chartExerciseId;
@@ -698,8 +696,7 @@
     var strengthSeries = chartId ? S.exerciseStrengthSeries(chartId) : [];
 
     function pointFor(item, key) {
-      var value = units === 'lb' ? item[key] * 2.2046226218 : item[key];
-      value = Math.round(value * 10) / 10;
+      var value = S.toDisplayWeight(item[key], units);
       return {
         value: value,
         label: UI.fmtDateShort(item.date),
@@ -784,7 +781,7 @@
     var currentWeek = series[series.length - 1];
     var chartTotal = series.reduce(function (sum, week) { return sum + week.volume; }, 0);
     var chartUnit = units === 'lb' ? 'lb' : 'kg';
-    var displayChartTotal = units === 'lb' ? chartTotal * 2.2046226218 : chartTotal;
+    var displayChartTotal = units === 'lb' ? S.kgToLb(chartTotal) : chartTotal;
 
     return [
       '<div class="page-head">',
