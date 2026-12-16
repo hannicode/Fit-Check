@@ -218,7 +218,7 @@
   function resetAll() {
     UI.confirm({
       title: 'Clear all FitCheck data?',
-      message: 'This deletes your program, session history, personal records, profile and settings from this browser. Export a backup first if there is anything you want to keep.',
+      message: 'This deletes your program, session history, personal records, profile, settings and any workout in progress from this browser, then returns to the landing page. Export a backup first if there is anything you want to keep.',
       confirmLabel: 'Delete everything',
       danger: true,
       onConfirm: function () {
@@ -227,6 +227,29 @@
         UI.closeModal();
         navigate('landing');
         UI.toast('All local FitCheck data cleared.');
+      }
+    });
+  }
+
+  function deleteProgram() {
+    var state = S.get();
+    if (!state.program) {
+      navigate('landing');
+      return;
+    }
+    UI.confirm({
+      title: 'Delete active program?',
+      message: 'Delete active program and return to the landing page? Your logged sessions, profile and settings stay saved.' + (state.activeSession ? ' The workout in progress will be discarded.' : ''),
+      confirmLabel: 'Delete program',
+      danger: true,
+      onConfirm: function () {
+        state.program = null;
+        state.activeSession = null;
+        state.onboarded = false;
+        S.save();
+        UI.closeModal();
+        navigate('landing');
+        UI.toast('Program deleted. Logged sessions and settings are still saved.');
       }
     });
   }
@@ -489,6 +512,7 @@
         if (fileInput) fileInput.click();
         return true;
       }
+      case 'delete-program': deleteProgram(); return true;
       case 'reset-data': resetAll(); return true;
       default:
         return false;
@@ -605,7 +629,8 @@
     if (suppressHash) return;
     var view = (location.hash || '').replace('#', '');
     if (!view) view = S.get().program ? 'dashboard' : 'landing';
-    if (validView(view) !== currentView) navigate(view, false);
+    var target = validView(view);
+    if (target !== view || target !== currentView) navigate(view);
   }
 
   function init() {

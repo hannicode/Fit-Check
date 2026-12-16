@@ -386,6 +386,7 @@
           (deload ? '<span class="deload-hint is-on">Deload week active</span>' : ''),
           (next ? '<button class="btn btn-primary" type="button" data-action="start-session" data-day="' + esc(next.id) + '">' + icon('play', 'icon-sm') + ' Start ' + esc(next.name) + '</button>' : ''),
           '<button class="btn btn-outline" type="button" data-action="new-program">' + icon('plus', 'icon-sm') + ' New program</button>',
+          '<button class="btn btn-ghost" type="button" data-action="delete-program">' + icon('trash', 'icon-sm') + ' Delete program</button>',
         '</div>',
       '</div>',
 
@@ -841,6 +842,11 @@
               '<button class="btn btn-ghost" type="button" data-action="load-sample-history" title="Populate 4 weeks of example sessions and bodyweight check-ins">' + icon('chart', 'icon-sm') + ' Load Sample History</button>',
             '</div>',
             '<p class="help" style="margin-top:12px">Browser storage can be cleared without warning. Keep a recent backup outside this browser.</p>',
+            '<div class="danger-zone" style="margin-top:16px">',
+              '<h4>Reset all data</h4>',
+              '<p>Delete the active program, session history, bodyweight check-ins, profile and settings, then return to the landing page.</p>',
+              '<button class="btn btn-danger btn-sm" type="button" data-action="reset-data">' + icon('trash', 'icon-sm') + ' Reset all data</button>',
+            '</div>',
           '</section>',
         '</div>',
       '</div>'
